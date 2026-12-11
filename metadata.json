@@ -1,0 +1,6 @@
+{
+  "name": "IX-H Official Class Website",
+  "description": "Situs resmi kelas IX-H SMPN 1 Bojongsari (SPENSARI). Together We Learn, Together We Grow.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
