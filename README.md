@@ -60,3 +60,15 @@ NODE_ENV=production npm start
 Catatan produksi:
 - Server akan berhenti otomatis saat startup apabila kredensial admin atau `ADMIN_SESSION_SECRET` belum dikonfigurasi, terlalu pendek (< 32 karakter), atau masih memakai nilai contoh dari `.env.example`.
 - Data konten lokal (`content/`) dan unggahan pengguna (`public/uploads/`) otomatis dikecualikan dari git (`.gitignore`) dan disimpan secara atomic dengan backup harian otomatis di `content/.backup/` (maksimal 14 hari terakhir).
+
+## Tangkapan Layar
+
+Tangkapan layar tampilan situs tersimpan di direktori `docs/screenshots/`:
+
+- `docs/screenshots/beranda-desktop.png` — Beranda (desktop)
+- `docs/screenshots/beranda-mobile.png` — Beranda (mobile)
+- `docs/screenshots/tentang-kami.png` — Halaman Tentang Kami
+- `docs/screenshots/struktur-kelas.png` — Halaman Struktur Kelas
+- `docs/screenshots/galeri-foto.png` — Halaman Galeri Foto
+- `docs/screenshots/berita-artikel.png` — Halaman Berita & Pengumuman
+- `docs/screenshots/buku-tamu.png` — Halaman Buku Tamu

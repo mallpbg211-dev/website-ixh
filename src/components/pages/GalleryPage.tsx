@@ -41,8 +41,8 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
     return gallery.filter((g) => g.category === selectedCategory);
   }, [gallery, selectedCategory]);
 
-  // 2 baris: 3x2 (6) di desktop, 2x2 (4) di mobile
-  const perPage = isDesktop ? 6 : 4;
+  // 2 baris: 2x2 (4) agar foto tampil besar dan leluasa
+  const perPage = isDesktop ? 4 : 4;
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const rawPage = getPageFromSearch(search);
   const currentPage = Math.min(rawPage, totalPages);
@@ -155,9 +155,10 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 lg:gap-8">
                   {pagedItems.map((item, localIdx) => {
                     const filteredIndex = (currentPage - 1) * perPage + localIdx;
+                    const hasFooter = Boolean(item.title || item.caption || item.dateTaken);
                     return (
                       <button
                         key={item.id}
@@ -166,8 +167,8 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
                           setLightboxSource('grid');
                           setLightboxIdx(filteredIndex);
                         }}
-                        aria-label={`Lihat foto: ${item.title}`}
-                        className="group rounded-[22px] bg-white/[0.06] border border-white/10 overflow-hidden text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F5A31A] transition-colors hover:border-white/25"
+                        aria-label={`Lihat foto: ${item.title || item.imageAlt || 'Dokumentasi IX-H'}`}
+                        className="group rounded-[24px] bg-white/[0.06] border border-white/10 overflow-hidden text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F5A31A] transition-colors hover:border-white/25"
                       >
                         <div className="relative aspect-[4/3] overflow-hidden">
                           <img
@@ -180,30 +181,36 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                           />
-                          <span className="hidden sm:inline-block absolute top-3.5 right-3.5 rounded-full bg-[#0F2542]/90 border border-white/15 text-white px-3 py-1 text-[10px] font-bold uppercase tracking-wider">
-                            {item.category}
-                          </span>
+                          {item.category && (
+                            <span className="hidden sm:inline-block absolute top-4 right-4 rounded-full bg-[#0F2542]/90 border border-white/15 text-white px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider">
+                              {item.category}
+                            </span>
+                          )}
                           <div className="absolute inset-0 bg-[#0F2542]/0 group-hover:bg-[#0F2542]/45 transition-colors flex items-center justify-center">
-                            <span className="w-11 h-11 rounded-full bg-[#F5A31A] text-[#17365D] inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                              <ZoomIn size={19} aria-hidden="true" />
+                            <span className="w-12 h-12 rounded-full bg-[#F5A31A] text-[#17365D] inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                              <ZoomIn size={20} aria-hidden="true" />
                             </span>
                           </div>
                         </div>
-                        <div className="p-4 sm:p-5">
-                          <h3 className="text-sm sm:text-base font-extrabold text-white truncate">
-                            {item.title}
-                          </h3>
-                          {item.caption && (
-                            <p className="mt-1 text-xs sm:text-sm text-white/75 line-clamp-2">
-                              {item.caption}
-                            </p>
-                          )}
-                          {item.dateTaken && (
-                            <p className="mt-2 font-mono text-[11px] text-[#F5A31A]">
-                              {formatIndonesianDate(item.dateTaken)}
-                            </p>
-                          )}
-                        </div>
+                        {hasFooter && (
+                          <div className="p-5 sm:p-6">
+                            {item.title && (
+                              <h3 className="text-base sm:text-lg font-extrabold text-white truncate">
+                                {item.title}
+                              </h3>
+                            )}
+                            {item.caption && (
+                              <p className={`${item.title ? 'mt-1.5' : ''} text-xs sm:text-sm text-white/75 line-clamp-2`}>
+                                {item.caption}
+                              </p>
+                            )}
+                            {item.dateTaken && (
+                              <p className="mt-2 font-mono text-[11px] text-[#F5A31A]">
+                                {formatIndonesianDate(item.dateTaken)}
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </button>
                     );
                   })}

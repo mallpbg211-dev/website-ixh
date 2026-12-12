@@ -83,7 +83,7 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
   const [newEventDesc, setNewEventDesc] = useState('');
 
   const [galTitle, setGalTitle] = useState('');
-  const [galCategory, setGalCategory] = useState('Kegiatan Kelas');
+  const [galCategory, setGalCategory] = useState('');
   const [galCaption, setGalCaption] = useState('');
   const [galAlt, setGalAlt] = useState('');
   const [galUrl, setGalUrl] = useState('');
@@ -354,8 +354,8 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
 
   const handleCreateGalleryItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!galTitle.trim() || !galUrl.trim() || !galAlt.trim()) {
-      setErrorBanner('Judul, URL foto, dan alt text wajib diisi.');
+    if (!galUrl.trim()) {
+      setErrorBanner('URL foto wajib diisi atau pilih berkas gambar terlebih dahulu.');
       return;
     }
     try {
@@ -366,12 +366,13 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
           category: galCategory.trim(),
           caption: galCaption.trim(),
           imageUrl: galUrl.trim(),
-          imageAlt: galAlt.trim(),
+          imageAlt: galAlt.trim() || galTitle.trim() || 'Dokumentasi kelas IX-H',
           published: true,
           featured: true,
         } satisfies Partial<GalleryItemRecord>),
       });
       setGalTitle('');
+      setGalCategory('');
       setGalCaption('');
       setGalAlt('');
       setGalUrl('');
@@ -1255,14 +1256,14 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
                   type="text"
                   value={galTitle}
                   onChange={(e) => setGalTitle(e.target.value)}
-                  placeholder="Judul foto *"
+                  placeholder="Judul foto (opsional)"
                   className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
                 />
                 <input
                   type="text"
                   value={galCategory}
                   onChange={(e) => setGalCategory(e.target.value)}
-                  placeholder="Kategori (mis. Kegiatan Kelas)"
+                  placeholder="Kategori (opsional, mis. Kegiatan Kelas)"
                   className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
                 />
                 <input
@@ -1276,14 +1277,14 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
                   type="text"
                   value={galAlt}
                   onChange={(e) => setGalAlt(e.target.value)}
-                  placeholder="Alt text deskriptif *"
+                  placeholder="Alt text deskriptif (opsional)"
                   className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
                 />
                 <input
                   type="text"
                   value={galCaption}
                   onChange={(e) => setGalCaption(e.target.value)}
-                  placeholder="Keterangan singkat"
+                  placeholder="Keterangan singkat (opsional)"
                   className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
                 />
                 <div>
@@ -1353,8 +1354,8 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
                     <img src={g.imageUrl} alt={g.imageAlt} className="w-full h-36 object-cover" />
                     <div className="p-3 flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#17365D] truncate">{g.title}</p>
-                        <p className="text-xs text-slate-500">{g.category}</p>
+                        <p className="text-sm font-bold text-[#17365D] truncate">{g.title || 'Tanpa judul'}</p>
+                        <p className="text-xs text-slate-500">{g.category || 'Tanpa kategori'}</p>
                       </div>
                       <button
                         type="button"

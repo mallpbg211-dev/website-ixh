@@ -1,5 +1,5 @@
 import React from 'react';
-import { Instagram, RotateCw } from 'lucide-react';
+import { Instagram, RotateCw, ShieldCheck, Target } from 'lucide-react';
 import { getInstagramProfileUrl } from '../../lib/cmsLogic';
 import type { ClassOfficerRecord, SiteSettings, StudentRecord } from '../../lib/types';
 import { EducatorEmblemSvg } from '../home/HabitsAnd5SSection';
@@ -191,40 +191,40 @@ export function IdentityCard({ subject, settings, flipped, onToggleFlip }: Ident
         {/* SISI BELAKANG */}
         <div
           aria-hidden={!flipped}
-          className="ixh-card-face ixh-card-back rounded-[26px] bg-[#0F2542] text-white border border-white/15 overflow-hidden flex flex-col justify-between ixh-shadow-card"
+          className="ixh-card-face ixh-card-back rounded-[26px] bg-[#0F2542] text-white border border-white/15 overflow-hidden flex flex-col ixh-shadow-card"
         >
-          <div className="p-6 flex flex-col h-full justify-between">
-            <div>
-              <div className="flex items-center justify-between pb-3 border-b border-white/12">
-                <div>
-                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#F5A31A]">
-                    {subject.numberLabel}
-                  </p>
-                  <p className="text-sm font-extrabold text-white mt-0.5 truncate max-w-[200px]">
-                    {subject.name}
-                  </p>
-                </div>
-                <img
-                  src="/assets/aistudio/logo-ix-h-lambang-putih_ee75d84b.png"
-                  alt=""
-                  aria-hidden="true"
-                  width={28}
-                  height={28}
-                  className="h-6 w-auto object-contain opacity-90 shrink-0"
-                />
+          <div className="p-5 sm:p-6 flex flex-col h-full min-h-0">
+            <div className="flex items-center justify-between pb-3 border-b border-white/12 shrink-0">
+              <div>
+                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#F5A31A]">
+                  {subject.numberLabel}
+                </p>
+                <p className="text-sm font-extrabold text-white mt-0.5 truncate max-w-[200px]">
+                  {subject.name}
+                </p>
               </div>
+              <img
+                src="/assets/aistudio/logo-ix-h-lambang-putih_ee75d84b.png"
+                alt=""
+                aria-hidden="true"
+                width={28}
+                height={28}
+                className="h-6 w-auto object-contain opacity-90 shrink-0"
+              />
+            </div>
 
-              <div className="mt-4">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-1 py-4 space-y-4">
+              <div>
                 <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-white/70">
                   Catatan &amp; Profil Singkat
                 </p>
-                <p className="mt-2 text-sm text-white/90 leading-relaxed max-h-40 overflow-y-auto pr-1">
+                <p className="mt-1.5 text-sm text-white/90 leading-relaxed">
                   {subject.bio}
                 </p>
               </div>
 
               {subject.instagramHandle && igUrl && (
-                <div className="mt-4">
+                <div>
                   <a
                     href={igUrl}
                     target="_blank"
@@ -237,9 +237,47 @@ export function IdentityCard({ subject, settings, flipped, onToggleFlip }: Ident
                   </a>
                 </div>
               )}
+
+              {(settings.vision || settings.mission.length > 0) && (
+                <div className="pt-3.5 border-t border-white/12 space-y-3">
+                  {settings.vision && (
+                    <div>
+                      <p className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#F5A31A]">
+                        <Target size={12} aria-hidden="true" />
+                        <span>Visi Kelas {settings.className}</span>
+                      </p>
+                      <p className="mt-1.5 text-xs text-white/90 leading-relaxed">
+                        {settings.vision}
+                      </p>
+                    </div>
+                  )}
+
+                  {settings.mission.length > 0 && (
+                    <div>
+                      <p className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#F5A31A]">
+                        <ShieldCheck size={12} aria-hidden="true" />
+                        <span>Misi Kelas {settings.className}</span>
+                      </p>
+                      <ol className="mt-1.5 space-y-1.5">
+                        {settings.mission.map((item, idx) => (
+                          <li
+                            key={idx}
+                            className="flex items-start gap-2 text-xs text-white/85 leading-relaxed"
+                          >
+                            <span className="font-mono text-[10px] font-bold text-[#F5A31A] tabular-nums mt-0.5 shrink-0">
+                              {String(idx + 1).padStart(2, '0')}.
+                            </span>
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
-            <div className="space-y-3 pt-4 border-t border-white/12">
+            <div className="space-y-3 pt-3.5 border-t border-white/12 shrink-0">
               <blockquote className="text-center">
                 <p className="font-[var(--font-garamond)] italic text-lg text-[#F5A31A] leading-snug">
                   &ldquo;{settings.tagline}&rdquo;

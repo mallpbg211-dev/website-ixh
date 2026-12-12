@@ -245,6 +245,116 @@ export function getDefaultStructure(): ClassOfficerRecord[] {
   ];
 }
 
+export function getDefaultArticles(): ArticleRecord[] {
+  const origin = process.env.SITE_ORIGIN || 'https://ixh-hub.my.id';
+  const slug = 'diskusi-kelompok-dan-penyusunan-target-belajar-ix-h';
+  return [
+    {
+      id: 'art-contoh-ixh-01',
+      kind: 'berita',
+      title: 'Diskusi Kelompok dan Penyusunan Target Belajar Kelas IX-H',
+      slug,
+      excerpt:
+        'Siswa kelas IX-H SMPN 1 Bojongsari menggelar diskusi kelompok di ruang kelas untuk menyepakati target belajar semester ini serta pembiasaan 7 Kebiasaan Anak Indonesia Hebat.',
+      category: 'Kegiatan Kelas',
+      author: 'Tim Redaksi IX-H',
+      status: 'published',
+      publishedAt: '2026-12-10T08:00:00.000Z',
+      updatedAt: '2026-12-10T08:00:00.000Z',
+      featured: true,
+      featuredImage: '/assets/gallery/diskusi-kelompok-ixh.jpg',
+      featuredImageAlt:
+        'Siswa kelas IX-H SMPN 1 Bojongsari berdiskusi kelompok bersama di ruang kelas dengan buku catatan terbuka',
+      featuredImageCaption:
+        'Suasana diskusi kelompok siswa kelas IX-H saat menyusun gagasan utama dan kesepakatan belajar kelas.',
+      featuredImageCredit: 'Dokumentasi Kelas IX-H',
+      blocks: [
+        {
+          id: 'blk-1',
+          type: 'paragraph',
+          text: 'Bertempat di ruang kelas IX-H SMPN 1 Bojongsari, seluruh siswa melaksanakan sesi diskusi kelompok untuk mengevaluasi perkembangan belajar sekaligus menyusun target akademik bersama pada semester berjalan. Kegiatan ini berlangsung dengan suasana akrab, tertib, dan penuh semangat kolaborasi.',
+        },
+        {
+          id: 'blk-2',
+          type: 'heading',
+          level: 2,
+          text: 'Kesepakatan Belajar dan Budaya Kelas',
+        },
+        {
+          id: 'blk-3',
+          type: 'paragraph',
+          text: 'Dalam diskusi tersebut, setiap kelompok memetakan mata pelajaran yang membutuhkan pendalaman tambahan serta membagi peran belajar sebaya agar tidak ada teman sekelas yang tertinggal. Selain target nilai dan persiapan ujian, kelas IX-H juga meninjau kembali penerapan budaya 5S (Senyum, Salam, Sapa, Sopan, Santun) serta 7 Kebiasaan Anak Indonesia Hebat dalam keseharian di sekolah.',
+        },
+        {
+          id: 'blk-4',
+          type: 'list',
+          ordered: false,
+          items: [
+            'Membentuk kelompok belajar lintas minat untuk saling membantu memahami materi pelajaran.',
+            'Menjaga kedisiplinan jadwal piket kebersihan dan kerapian ruang kelas setiap pagi.',
+            'Mendokumentasikan kegiatan kelas secara rutin melalui tim redaksi dan galeri resmi IX-H.',
+          ],
+        },
+        {
+          id: 'blk-5',
+          type: 'blockquote',
+          text: 'Belajar bersama bukan hanya soal nilai di rapor, tetapi tentang bagaimana kita saling menguatkan, menghargai pendapat teman, dan tumbuh menjadi pribadi yang bertanggung jawab.',
+          attribution: 'Kesepakatan Bersama Kelas IX-H SMPN 1 Bojongsari',
+        },
+        {
+          id: 'blk-6',
+          type: 'heading',
+          level: 2,
+          text: 'Langkah Selanjutnya',
+        },
+        {
+          id: 'blk-7',
+          type: 'paragraph',
+          text: 'Hasil diskusi kelompok ini selanjutnya dirangkum menjadi agenda kerja pengurus kelas bersama wali kelas Ibu Nunung, S.Pd. Orang tua, guru, serta teman-teman sekolah dapat memantau pembaruan kegiatan berikutnya melalui laman Berita dan Agenda pada situs resmi IX-H ini.',
+        },
+      ],
+      seo: {
+        seoTitle: 'Diskusi Kelompok dan Penyusunan Target Belajar Kelas IX-H | IX-H SPENSARI',
+        metaDescription:
+          'Laporan kegiatan diskusi kelompok 32 siswa kelas IX-H SMPN 1 Bojongsari dalam menyepakati target belajar semester ini dan budaya kelas.',
+        canonicalUrl: `${origin.replace(/\/+$/, '')}/berita/${slug}`,
+        ogTitle: 'Diskusi Kelompok dan Penyusunan Target Belajar Kelas IX-H',
+        ogDescription:
+          'Siswa kelas IX-H SMPN 1 Bojongsari berdiskusi kelompok menyepakati target belajar dan budaya kelas bersama.',
+        ogImage: '/assets/gallery/diskusi-kelompok-ixh.jpg',
+        noIndex: false,
+      },
+      revisions: [
+        {
+          timestamp: '2026-12-10T08:00:00.000Z',
+          summary: 'Contoh artikel berita perdana diterbitkan',
+          editor: 'Tim Redaksi IX-H',
+        },
+      ],
+    },
+  ];
+}
+
+export function getDefaultGallery(): GalleryItemRecord[] {
+  return [
+    {
+      id: 'gal-diskusi-ixh-01',
+      title: 'Diskusi Kelompok Kelas IX-H',
+      category: 'Kegiatan Belajar',
+      caption:
+        'Suasana diskusi kelompok siswa kelas IX-H saat bertukar gagasan dan menyusun kesimpulan materi pelajaran di ruang kelas.',
+      dateTaken: '2026-12-10',
+      credit: 'Dokumentasi Kelas IX-H',
+      imageUrl: '/assets/gallery/diskusi-kelompok-ixh.jpg',
+      imageAlt:
+        'Siswa kelas IX-H SMPN 1 Bojongsari berseragam putih biru berdiskusi kelompok di meja kelas',
+      featured: true,
+      published: true,
+      createdAt: '2026-12-10T08:30:00.000Z',
+    },
+  ];
+}
+
 export const contentStore = {
   init(): void {
     ensureDir(CONTENT_ROOT);
@@ -274,7 +384,10 @@ export const contentStore = {
   },
 
   getArticles(): ArticleRecord[] {
-    return readJsonOrInit<ArticleRecord[]>(path.join(CONTENT_ROOT, 'articles', 'index.json'), []);
+    return readJsonOrInit<ArticleRecord[]>(
+      path.join(CONTENT_ROOT, 'articles', 'index.json'),
+      getDefaultArticles(),
+    );
   },
 
   saveArticles(articles: ArticleRecord[]): ArticleRecord[] {
@@ -336,7 +449,7 @@ export const contentStore = {
   getGallery(): GalleryItemRecord[] {
     const rawList = readJsonOrInit<Array<GalleryItemRecord & { consentApproved?: boolean }>>(
       path.join(CONTENT_ROOT, 'gallery', 'index.json'),
-      [],
+      getDefaultGallery(),
     );
     return rawList.map(({ consentApproved: _legacy, ...rest }) => rest);
   },

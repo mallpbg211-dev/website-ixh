@@ -657,24 +657,26 @@ async function startServer(): Promise<void> {
   // Gallery CRUD
   app.post('/api/admin/gallery', requireAdminAuth, (req, res) => {
     const incoming = req.body as Partial<GalleryItemRecord>;
-    if (!incoming.title?.trim() || !incoming.imageUrl?.trim() || !incoming.imageAlt?.trim()) {
-      res.status(400).json({ error: 'Judul, URL foto, dan alt text wajib diisi.' });
+    if (!incoming.imageUrl?.trim()) {
+      res.status(400).json({ error: 'URL foto galeri wajib diisi.' });
       return;
     }
     if (!isSafeUrl(incoming.imageUrl, { allowEmpty: false })) {
       res.status(400).json({ error: 'URL foto galeri harus diawali http://, https://, /uploads/, atau /assets/.' });
       return;
     }
+    const cleanTitle = (incoming.title || '').trim();
+    const cleanAlt = (incoming.imageAlt || '').trim() || cleanTitle || 'Dokumentasi kelas IX-H';
     const gallery = contentStore.getGallery();
     const item: GalleryItemRecord = {
       id: incoming.id || `gal-${crypto.randomUUID().slice(0, 8)}`,
-      title: incoming.title.trim(),
-      category: (incoming.category || 'Kegiatan Kelas').trim(),
+      title: cleanTitle,
+      category: (incoming.category || '').trim(),
       caption: (incoming.caption || '').trim(),
       dateTaken: incoming.dateTaken || undefined,
       credit: incoming.credit || 'Dokumentasi IX-H',
       imageUrl: incoming.imageUrl.trim(),
-      imageAlt: incoming.imageAlt.trim(),
+      imageAlt: cleanAlt,
       featured: Boolean(incoming.featured),
       published: Boolean(incoming.published),
       createdAt: new Date().toISOString(),
@@ -814,7 +816,7 @@ async function startServer(): Promise<void> {
     });
   } else {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, allowedHosts: true },
       appType: 'custom',
     });
     app.use(vite.middlewares);

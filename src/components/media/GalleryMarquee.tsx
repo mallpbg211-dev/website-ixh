@@ -13,9 +13,9 @@ interface IndexedGalleryEntry {
   originalIndex: number;
 }
 
-const COLUMN_DURATIONS_SEC = [38, 52, 44, 48] as const;
-const COLUMN_DELAYS_SEC = [-5, -19, -11, -27] as const;
-const CARD_ASPECTS = ['aspect-[4/3]', 'aspect-[4/5]', 'aspect-square', 'aspect-[16/11]'] as const;
+const COLUMN_DURATIONS_SEC = [22, 30, 25] as const;
+const COLUMN_DELAYS_SEC = [-4, -13, -8] as const;
+const CARD_ASPECTS = ['aspect-[4/3]', 'aspect-[5/4]', 'aspect-[16/11]', 'aspect-[4/3]'] as const;
 
 export function GalleryMarquee({ items, onSelect, maxItems }: GalleryMarqueeProps) {
   const uniqueEntries = useMemo<IndexedGalleryEntry[]>(() => {
@@ -24,9 +24,8 @@ export function GalleryMarquee({ items, onSelect, maxItems }: GalleryMarqueeProp
   }, [items, maxItems]);
 
   const [colCount, setColCount] = useState<number>(() => {
-    if (typeof window === 'undefined') return 4;
-    if (window.innerWidth >= 1024) return 4;
-    if (window.innerWidth >= 768) return 3;
+    if (typeof window === 'undefined') return 3;
+    if (window.innerWidth >= 1024) return 3;
     return 2;
   });
 
@@ -43,12 +42,10 @@ export function GalleryMarquee({ items, onSelect, maxItems }: GalleryMarqueeProp
 
   useEffect(() => {
     const lgMq = window.matchMedia('(min-width: 1024px)');
-    const mdMq = window.matchMedia('(min-width: 768px)');
     const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     const syncCols = () => {
-      if (lgMq.matches) setColCount(uniqueEntries.length <= 3 ? 3 : 4);
-      else if (mdMq.matches) setColCount(3);
+      if (lgMq.matches) setColCount(3);
       else setColCount(2);
     };
     const syncMotion = () => setPrefersReduced(motionMq.matches);
@@ -57,11 +54,9 @@ export function GalleryMarquee({ items, onSelect, maxItems }: GalleryMarqueeProp
     syncMotion();
 
     lgMq.addEventListener('change', syncCols);
-    mdMq.addEventListener('change', syncCols);
     motionMq.addEventListener('change', syncMotion);
     return () => {
       lgMq.removeEventListener('change', syncCols);
-      mdMq.removeEventListener('change', syncCols);
       motionMq.removeEventListener('change', syncMotion);
     };
   }, [uniqueEntries.length]);
@@ -113,7 +108,7 @@ export function GalleryMarquee({ items, onSelect, maxItems }: GalleryMarqueeProp
     return (
       <div
         ref={containerRef}
-        className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"
         aria-label="Galeri foto kelas IX-H"
       >
         {uniqueEntries.map(({ item, originalIndex }) => (
@@ -121,24 +116,20 @@ export function GalleryMarquee({ items, onSelect, maxItems }: GalleryMarqueeProp
             key={item.id}
             type="button"
             onClick={() => onSelect(originalIndex)}
-            aria-label={`Buka foto ${item.title}`}
+            aria-label={`Buka foto ${item.title || item.imageAlt || 'galeri'}`}
             className="group relative overflow-hidden rounded-[22px] border border-white/10 bg-[#132c4d] text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F5A31A]"
           >
             <div className="aspect-[4/3] w-full overflow-hidden">
               <img
                 src={item.imageUrl}
                 alt={item.imageAlt}
-                width={900}
-                height={675}
+                width={1200}
+                height={900}
                 loading="lazy"
                 decoding="async"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
-            </div>
-            <div className="px-4 py-3">
-              <p className="text-sm font-bold text-white truncate">{item.title}</p>
-              <p className="text-[11px] font-mono text-white/70 truncate">{item.category}</p>
             </div>
           </button>
         ))}
@@ -156,31 +147,25 @@ export function GalleryMarquee({ items, onSelect, maxItems }: GalleryMarqueeProp
         type="button"
         tabIndex={isClone ? -1 : 0}
         onClick={() => onSelect(entry.originalIndex)}
-        aria-label={isClone ? undefined : `Buka foto ${entry.item.title}`}
-        className="group relative w-full overflow-hidden rounded-[22px] border border-white/12 bg-[#132c4d] text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F5A31A]"
+        aria-label={isClone ? undefined : `Buka foto ${entry.item.title || entry.item.imageAlt || 'galeri'}`}
+        className="group relative w-full overflow-hidden rounded-[24px] border border-white/12 bg-[#132c4d] text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F5A31A]"
       >
         <div className={`relative w-full ${aspectClass} overflow-hidden`}>
           <img
             src={entry.item.imageUrl}
             alt={isClone ? '' : entry.item.imageAlt}
-            width={900}
-            height={675}
+            width={1200}
+            height={900}
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0F2542]/90 via-[#0F2542]/45 to-transparent p-3.5 pt-8">
-            <p className="text-xs sm:text-sm font-bold text-white truncate">{entry.item.title}</p>
-            <p className="font-mono text-[10px] uppercase tracking-wider text-[#F5A31A] truncate mt-0.5">
-              {entry.item.category}
-            </p>
-          </div>
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute top-3 right-3 w-9 h-9 rounded-full bg-[#F5A31A] text-[#17365D] inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+            className="pointer-events-none absolute top-3 right-3 w-10 h-10 rounded-full bg-[#F5A31A] text-[#17365D] inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 shadow-md"
           >
-            <ZoomIn size={16} />
+            <ZoomIn size={18} />
           </span>
         </div>
       </button>
@@ -190,14 +175,14 @@ export function GalleryMarquee({ items, onSelect, maxItems }: GalleryMarqueeProp
   return (
     <div
       ref={containerRef}
-      className={`ixh-marquee-viewport relative h-[520px] sm:h-[580px] lg:h-[640px] overflow-hidden ${
+      className={`ixh-marquee-viewport relative h-[540px] sm:h-[640px] lg:h-[720px] overflow-hidden ${
         isPaused ? 'is-paused' : ''
       }`}
       aria-label="Galeri foto berjalan ke atas"
     >
       <div
-        className={`grid gap-4 h-full ${
-          colCount === 2 ? 'grid-cols-2' : colCount === 3 ? 'grid-cols-3' : 'grid-cols-4'
+        className={`grid gap-5 h-full ${
+          colCount === 2 ? 'grid-cols-2' : 'grid-cols-3'
         }`}
       >
         {columns.map((halfA, colIdx) => {
@@ -214,10 +199,10 @@ export function GalleryMarquee({ items, onSelect, maxItems }: GalleryMarqueeProp
                   } as React.CSSProperties
                 }
               >
-                <div className="flex flex-col gap-4 pb-4">
+                <div className="flex flex-col gap-5 pb-5">
                   {halfA.map((entry, idx) => renderCard(entry, idx, false))}
                 </div>
-                <div className="flex flex-col gap-4 pb-4" aria-hidden="true">
+                <div className="flex flex-col gap-5 pb-5" aria-hidden="true">
                   {halfA.map((entry, idx) => renderCard(entry, idx, true))}
                 </div>
               </div>

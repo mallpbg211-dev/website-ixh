@@ -35,18 +35,22 @@ export function GalleryLightbox({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-8"
       role="dialog"
       aria-modal="true"
-      aria-label={`Pratinjau foto: ${item.title}`}
+      aria-label={`Pratinjau foto: ${item.title || item.imageAlt || 'Galeri IX-H'}`}
     >
       <div className="fixed inset-0 bg-[#0F2542]/90 backdrop-blur-sm" onClick={onClose} />
 
       <div className="relative z-10 w-full max-w-4xl rounded-3xl bg-[#17365D] text-white overflow-hidden shadow-2xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
           <div className="min-w-0">
-            <p className="font-bold text-base truncate">{item.title}</p>
+            <p className="font-bold text-base truncate">{item.title || 'Dokumentasi IX-H'}</p>
             <p className="text-xs text-white/80">
-              {item.category}
-              {item.dateTaken ? ` · ${formatIndonesianDate(item.dateTaken)}` : ''}
-              {item.credit ? ` · ${item.credit}` : ''}
+              {[
+                item.category,
+                item.dateTaken ? formatIndonesianDate(item.dateTaken) : '',
+                item.credit || '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
           </div>
           <button

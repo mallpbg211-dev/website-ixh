@@ -178,16 +178,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
   const slides = settings.heroSlides.length > 0 ? settings.heroSlides : [];
   const activeSlide = slides[heroIndex % Math.max(1, slides.length)];
 
-  const featuredArticles = useMemo(() => {
-    const flagged = articles.filter((a) => a.featured);
-    return (flagged.length > 0 ? flagged : articles).slice(0, 3);
-  }, [articles]);
-
-  const latestArticles = useMemo(() => {
-    const featuredIds = new Set(featuredArticles.map((a) => a.id));
-    const remaining = articles.filter((a) => !featuredIds.has(a.id));
-    return (remaining.length > 0 ? remaining : articles).slice(0, 3);
-  }, [articles, featuredArticles]);
+  const latestArticles = useMemo(() => articles.slice(0, 3), [articles]);
 
   const upcomingEvents = useMemo(() => {
     const now = Date.now();
@@ -566,7 +557,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
 
       {/* Statistics */}
       {statItems.length > 0 && (
-        <section className="relative py-20 bg-[#17365D] overflow-hidden">
+        <section className="relative py-14 lg:py-16 bg-[#17365D] overflow-hidden">
           {activeSlide && (
             <OptimizedHeroImage
               src={activeSlide.imageUrl}
@@ -578,95 +569,48 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
           )}
           <div className="relative z-10 max-w-[1280px] mx-auto px-6 lg:px-12">
             <div
-              className={`grid grid-cols-1 sm:grid-cols-2 mx-auto ${
+              className={`grid mx-auto gap-6 sm:gap-8 ${
                 statItems.length >= 5
-                  ? 'lg:grid-cols-5'
+                  ? 'grid-cols-2 sm:grid-cols-6 lg:grid-cols-5'
                   : statItems.length === 4
-                    ? 'lg:grid-cols-4'
+                    ? 'grid-cols-2 lg:grid-cols-4'
                     : statItems.length === 3
-                      ? 'lg:grid-cols-3 max-w-4xl'
-                      : 'lg:grid-cols-2 max-w-xl'
-              } gap-8`}
+                      ? 'grid-cols-1 sm:grid-cols-3 max-w-4xl'
+                      : statItems.length === 2
+                        ? 'grid-cols-2 max-w-xl'
+                        : 'grid-cols-1 max-w-xs'
+              }`}
             >
-              {statItems.map((item, idx) => (
-                <Reveal
-                  key={item.id}
-                  staggerIndex={idx}
-                  className="flex flex-col items-center text-center text-white"
-                >
-                  <div className="w-16 h-16 rounded-[24px_24px_24px_4px] bg-[#F5A31A] text-[#17365D] inline-flex items-center justify-center shadow-lg mb-4">
-                    {item.icon}
-                  </div>
-                  <p className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
-                    <CountUpNumber target={item.value} />
-                  </p>
-                  <p className="mt-2 text-sm font-semibold text-white/85">{item.label}</p>
-                </Reveal>
-              ))}
+              {statItems.map((item, idx) => {
+                const fiveItemSpan =
+                  statItems.length >= 5
+                    ? idx < 3
+                      ? 'sm:col-span-2 lg:col-span-1'
+                      : idx === 3
+                        ? 'sm:col-span-3 lg:col-span-1'
+                        : 'col-span-2 sm:col-span-3 lg:col-span-1'
+                    : '';
+                return (
+                  <Reveal
+                    key={item.id}
+                    staggerIndex={idx}
+                    className={`${fiveItemSpan} flex flex-col items-center text-center text-white`}
+                  >
+                    <div className="w-16 h-16 rounded-[24px_24px_24px_4px] bg-[#F5A31A] text-[#17365D] inline-flex items-center justify-center shadow-lg mb-4">
+                      {item.icon}
+                    </div>
+                    <p className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
+                      <CountUpNumber target={item.value} />
+                    </p>
+                    <p className="mt-2 text-sm font-semibold text-white/85">{item.label}</p>
+                  </Reveal>
+                );
+              })}
             </div>
           </div>
         </section>
       )}
 
-      {/* Kegiatan Unggulan */}
-      {featuredArticles.length > 0 && (
-        <section className="py-16 lg:py-24 bg-[#EAF1F8]">
-          <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-            <Reveal className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
-              <EyebrowHeading
-                eyebrow="KEGIATAN UNGGULAN"
-                icon={<Newspaper size={15} />}
-                lead="Dokumentasi Pilihan"
-                highlight="Kelas IX-H"
-              />
-              <PillButton href="/berita" variant="navy">
-                Semua Berita
-              </PillButton>
-            </Reveal>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-              {featuredArticles.map((art, idx) => (
-                <Reveal key={art.id} staggerIndex={idx} className="flex">
-                  <article className="group w-full rounded-[28px] bg-white overflow-hidden ixh-shadow-card ixh-card-lift border border-slate-100 flex flex-col">
-                    <div className="relative aspect-[16/10] overflow-hidden">
-                      <SafeImage
-                        src={art.featuredImage}
-                        alt={art.featuredImageAlt || art.title}
-                        aspectClassName="aspect-[16/10]"
-                      />
-                      <span className="absolute top-4 right-4 rounded-full bg-[#F5A31A] text-[#17365D] px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider">
-                        {art.category}
-                      </span>
-                    </div>
-                    <div className="p-6 flex-1 flex flex-col justify-between">
-                      <div>
-                        <p className="font-mono text-xs text-slate-600">
-                          {formatIndonesianDate(art.publishedAt)} · {art.author}
-                        </p>
-                        <h3 className="mt-2.5 text-xl font-extrabold text-[#17365D] leading-snug group-hover:text-[#245A92] transition-colors">
-                          <AppLink href={`/berita/${art.slug}`}>{art.title}</AppLink>
-                        </h3>
-                        <p className="mt-2.5 text-sm text-[#334155] leading-relaxed line-clamp-3">
-                          {art.excerpt}
-                        </p>
-                      </div>
-                      <div className="mt-5 pt-4 border-t border-slate-100">
-                        <AppLink
-                          href={`/berita/${art.slug}`}
-                          className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#17365D] group-hover:text-[#245A92] transition-colors"
-                        >
-                          <span>Baca Selengkapnya</span>
-                          <ArrowRight size={14} aria-hidden="true" />
-                        </AppLink>
-                      </div>
-                    </div>
-                  </article>
-                </Reveal>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
 
       {/* Struktur Kelas */}
       {structure.length > 0 && (
@@ -691,7 +635,9 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                   ? 'max-w-sm mx-auto grid-cols-1'
                   : structure.length === 2
                     ? 'max-w-2xl mx-auto grid-cols-1 sm:grid-cols-2'
-                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+                    : structure.length === 3
+                      ? 'max-w-5xl mx-auto grid-cols-1 md:grid-cols-3'
+                      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
               }`}
             >
               {structure.slice(0, 4).map((person, idx) => (
@@ -736,7 +682,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
 
       {/* Galeri Foto (ixh-night + marquee vertikal) */}
       {gallery.length > 0 && (
-        <section className="py-16 lg:py-24 ixh-night">
+        <section className="py-14 lg:py-20 ixh-night">
           <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
               <div>
@@ -801,9 +747,9 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
 
       {/* Berita & Pengumuman Terbaru */}
       {latestArticles.length > 0 && (
-        <section className="py-16 lg:py-24 bg-[#EAF1F8]">
+        <section className="py-14 lg:py-20 bg-[#EAF1F8]">
           <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-            <Reveal className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+            <Reveal className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
               <EyebrowHeading
                 eyebrow="KABAR TERKINI"
                 icon={<Newspaper size={15} />}
@@ -815,7 +761,15 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
               </PillButton>
             </Reveal>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
+            <div
+              className={`grid gap-7 ${
+                latestArticles.length === 1
+                  ? 'max-w-md mx-auto grid-cols-1'
+                  : latestArticles.length === 2
+                    ? 'max-w-4xl mx-auto grid-cols-1 md:grid-cols-2'
+                    : 'grid-cols-1 md:grid-cols-3'
+              }`}
+            >
               {latestArticles.map((art, idx) => (
                 <Reveal key={art.id} staggerIndex={idx} className="flex">
                   <article className="group w-full rounded-[28px] bg-white overflow-hidden ixh-shadow-card ixh-card-lift border border-slate-100 flex flex-col">
@@ -860,7 +814,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
       )}
 
       {/* Agenda Mendatang */}
-      <section ref={eventsSectionRef} className="py-16 lg:py-24 bg-white">
+      <section ref={eventsSectionRef} className="py-14 lg:py-20 bg-white">
         <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
           <Reveal className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
             <div>
@@ -904,7 +858,15 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
               </PillButton>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
+            <div
+              className={`grid gap-7 ${
+                upcomingEvents.length === 1
+                  ? 'max-w-md mx-auto grid-cols-1'
+                  : upcomingEvents.length === 2
+                    ? 'max-w-4xl mx-auto grid-cols-1 md:grid-cols-2'
+                    : 'grid-cols-1 md:grid-cols-3'
+              }`}
+            >
               {upcomingEvents.map((ev, idx) => {
                 const badge = formatShortBadgeDate(ev.startDate);
                 return (
@@ -958,7 +920,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
               setQuotesPaused(false);
             }
           }}
-          className="py-16 lg:py-24 bg-[#17365D] text-white"
+          className="py-14 lg:py-20 bg-[#17365D] text-white"
         >
           <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
             <Reveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-10">
@@ -1025,7 +987,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
       )}
 
       {/* Buku Tamu (Paling Bawah) */}
-      <section className="py-16 lg:py-24 bg-[#EAF1F8]">
+      <section className="py-14 lg:py-20 bg-[#EAF1F8]">
         <div className="max-w-[1280px] mx-auto px-6 lg:px-12 space-y-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-6">

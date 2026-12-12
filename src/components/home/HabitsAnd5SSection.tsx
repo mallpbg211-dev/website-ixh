@@ -252,7 +252,7 @@ export function HabitsAnd5SSection() {
       className="scroll-mt-24 py-12 lg:py-16 bg-[#EAF1F8]"
     >
       <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
           <EyebrowHeading
             eyebrow="KARAKTER & BUDAYA SEKOLAH"
             icon={<Award size={15} />}
@@ -264,40 +264,42 @@ export function HabitsAnd5SSection() {
           </p>
         </div>
 
-        {/* 7 Kebiasaan Anak Indonesia Hebat */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {/* 7 Kebiasaan Anak Indonesia Hebat: 2x4 di mobile, 4x2 (2 susun) di tablet/desktop */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-3.5">
           {SEVEN_HABITS.map((item) => (
             <article
               key={item.num}
-              className="rounded-2xl bg-white p-4 ixh-shadow-card border border-[#17365D]/8 flex items-start gap-3"
+              className="rounded-2xl bg-white p-3.5 sm:p-4 ixh-shadow-card border border-[#17365D]/8 flex flex-col gap-2 h-full"
             >
-              <div className="w-10 h-10 rounded-xl bg-[#17365D] text-white inline-flex items-center justify-center shrink-0 mt-0.5">
-                {item.svg}
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[10px] font-bold text-[#9A5500] tabular-nums">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#17365D] text-white inline-flex items-center justify-center shrink-0 [&>svg]:w-5 [&>svg]:h-5">
+                  {item.svg}
+                </div>
+                <div className="min-w-0">
+                  <span className="block font-mono text-[10px] font-bold text-[#9A5500] leading-none tabular-nums">
                     {item.num}
                   </span>
-                  <h3 className="text-sm font-extrabold text-[#17365D] truncate">{item.title}</h3>
+                  <h3 className="text-xs sm:text-sm font-extrabold text-[#17365D] leading-tight mt-0.5">
+                    {item.title}
+                  </h3>
                 </div>
-                <p className="mt-1 text-xs text-[#334155] leading-snug">{item.description}</p>
               </div>
+              <p className="text-[11px] sm:text-xs text-[#334155] leading-snug">{item.description}</p>
             </article>
           ))}
 
-          {/* Symmetric summary card */}
-          <div className="rounded-2xl bg-[#17365D] text-white p-4 ixh-shadow-card flex flex-col justify-center">
+          {/* Kartu ringkasan penyeimbang agar genap 8 kartu (2 susun x 4 kolom) */}
+          <div className="rounded-2xl bg-[#17365D] text-white p-3.5 sm:p-4 ixh-shadow-card flex flex-col justify-center h-full">
             <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#F5A31A]">
               7 KEBIASAAN ANAK INDONESIA HEBAT
             </span>
-            <p className="mt-1 text-xs text-white/85 leading-snug">
+            <p className="mt-1.5 text-[11px] sm:text-xs text-white/85 leading-snug">
               Membentuk siswa IX-H yang sehat, beriman, disiplin, gemar belajar, dan peduli sesama.
             </p>
           </div>
         </div>
 
-        {/* Gerakan 5S */}
+        {/* Gerakan 5S: simetris di mobile (2+2+1 penuh), tablet (3+2 penuh), dan desktop (5 sejajar) */}
         <div id="budaya-5s" className="scroll-mt-28 mt-6 pt-6 border-t border-[#17365D]/12">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
             <p className="font-mono text-xs font-bold uppercase tracking-[0.14em] text-[#17365D]">
@@ -308,28 +310,36 @@ export function HabitsAnd5SSection() {
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-            {FIVE_S_ITEMS.map((item) => (
-              <article
-                key={item.num}
-                className="rounded-2xl bg-white p-3.5 border border-[#17365D]/10 flex flex-col gap-2"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-full bg-[#EAF1F8] text-[#17365D] inline-flex items-center justify-center shrink-0">
-                    {item.svg}
+          <div className="grid grid-cols-2 sm:grid-cols-6 lg:grid-cols-5 gap-3 sm:gap-3.5">
+            {FIVE_S_ITEMS.map((item, idx) => {
+              const spanClass =
+                idx < 3
+                  ? 'sm:col-span-2 lg:col-span-1'
+                  : idx === 3
+                    ? 'sm:col-span-3 lg:col-span-1'
+                    : 'col-span-2 sm:col-span-3 lg:col-span-1';
+              return (
+                <article
+                  key={item.num}
+                  className={`${spanClass} rounded-2xl bg-white p-3.5 border border-[#17365D]/10 flex flex-col gap-2 h-full`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-full bg-[#EAF1F8] text-[#17365D] inline-flex items-center justify-center shrink-0 [&>svg]:w-5 [&>svg]:h-5">
+                      {item.svg}
+                    </div>
+                    <div className="min-w-0">
+                      <span className="block font-mono text-[10px] font-bold text-[#245A92] leading-none">
+                        {item.num}
+                      </span>
+                      <h3 className="text-sm font-extrabold text-[#17365D] leading-tight mt-0.5">
+                        {item.title}
+                      </h3>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <span className="block font-mono text-[10px] font-bold text-[#245A92] leading-none">
-                      {item.num}
-                    </span>
-                    <h3 className="text-sm font-extrabold text-[#17365D] leading-tight mt-0.5">
-                      {item.title}
-                    </h3>
-                  </div>
-                </div>
-                <p className="text-xs text-[#334155] leading-snug">{item.description}</p>
-              </article>
-            ))}
+                  <p className="text-[11px] sm:text-xs text-[#334155] leading-snug">{item.description}</p>
+                </article>
+              );
+            })}
           </div>
         </div>
       </div>
