@@ -1,25 +1,30 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDown,
-  ArrowUp,
   CheckCircle2,
   Eye,
-  Heading,
-  Image as ImageIcon,
-  List,
+  FileText,
+  History,
+  Lock,
   Monitor,
-  Plus,
-  Quote,
   Save,
+  SearchCheck,
   Smartphone,
-  Trash2,
-  Type,
+  Tablet,
+  Unlock,
+  Upload,
   X,
   XCircle,
 } from 'lucide-react';
 import {
-  formatIndonesianDate,
+  computeReadingMinutes,
+  countDocWords,
+  formatIndonesianShortDateTimeWib,
+  getArticleTipTapDoc,
+  isoToWibInputValue,
+  toWibIsoString,
+} from '../../lib/articleDoc';
+import {
   getCanonicalArticleUrl,
   runArticleSeoPreflight,
   slugify,
@@ -27,50 +32,229 @@ import {
 import type {
   ArticleKind,
   ArticleRecord,
-  ContentBlock,
-  ContentBlockType,
   ContentStatus,
   MediaAsset,
+  PublicSitePayload,
+  SiteSettings,
+  TipTapDoc,
 } from '../../lib/types';
+import { ArticleDetailPage } from '../pages/NewsArchivePage';
+
+const LazyTipTapArticleEditor = lazy(() => import('./TipTapArticleEditor'));
 
 interface ArticleEditorModalProps {
   initialArticle: ArticleRecord;
   allArticles: ArticleRecord[];
+  settings: SiteSettings;
   siteOrigin: string;
   mediaLibrary: MediaAsset[];
+  csrfToken: string;
   onUploadMedia: (file: File, altText: string, credit: string) => Promise<MediaAsset>;
+  onUploadFile: (file: File) => Promise<MediaAsset>;
   onSave: (article: ArticleRecord) => Promise<void>;
   onClose: () => void;
+}
+
+interface StoredDraft {
+  savedAt: string;
+  article: ArticleRecord;
+}
+
+const DEFAULT_CATEGORIES = [
+  'Kegiatan Sekolah',
+  'Prestasi',
+  'Pengumuman',
+  'Belajar & Akademik',
+  'Literasi & Karya',
+  'Kebersamaan',
+];
+
+function EditorLoadingFallback() {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+      <div className="h-12 bg-[#EAF1F8] border-b border-slate-200 ixh-skeleton-pulse" />
+      <div className="p-6 space-y-3 min-h-[340px]">
+        <div className="h-5 w-2/3 rounded bg-slate-200 ixh-skeleton-pulse" />
+        <div className="h-4 w-full rounded bg-slate-100 ixh-skeleton-pulse" />
+        <div className="h-4 w-5/6 rounded bg-slate-100 ixh-skeleton-pulse" />
+        <div className="h-4 w-3/4 rounded bg-slate-100 ixh-skeleton-pulse" />
+      </div>
+    </div>
+  );
 }
 
 export function ArticleEditorModal({
   initialArticle,
   allArticles,
+  settings,
   siteOrigin,
   mediaLibrary,
+  csrfToken,
   onUploadMedia,
+  onUploadFile,
   onSave,
   onClose,
 }: ArticleEditorModalProps) {
-  const [draft, setDraft] = useState<ArticleRecord>(() => ({ ...initialArticle }));
-  const [slugLocked, setSlugLocked] = useState(Boolean(initialArticle.slug));
-  const [activePanel, setActivePanel] = useState<'editor' | 'seo' | 'preview'>('editor');
-  const [previewWidth, setPreviewWidth] = useState<'desktop' | 'mobile'>('desktop');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [uploadAlt, setUploadAlt] = useState('');
-  const [uploadCredit, setUploadCredit] = useState('Dokumentasi IX-H');
-  const [uploading, setUploading] = useState(false);
+  const initialPrepared = useMemo<ArticleRecord>(() => {
+    const body = getArticleTipTapDoc(initialArticle);
+    const hasLegacy = !initialArticle.body && Array.isArray(initialArticle.blocks) && initialArticle.blocks.length > 0;
+    return {
+      ...initialArticle,
+      authorName: initialArticle.authorName || initialArticle.author || 'Tim Redaksi IX-H',
+      editorName: initialArticle.editorName || '',
+      photographer: initialArticle.photographer || '',
+      tags: Array.isArray(initialArticle.tags) ? initialArticle.tags : [],
+      body,
+      bodyVersion: 2,
+      readingMinutes:
+        initialArticle.readingMinutes ?? computeReadingMinutes(countDocWords(body)),
+      ...(hasLegacy && !initialArticle.legacyBlocksBackup
+        ? { legacyBlocksBackup: initialArticle.blocks }
+        : {}),
+    };
+  }, [initialArticle]);
 
-  const preflightChecks = useMemo(
-    () => runArticleSeoPreflight(draft, allArticles, siteOrigin),
-    [draft, allArticles, siteOrigin],
+  const draftKey = useMemo(
+    () => (initialArticle.id ? initialArticle.id.replace(/[^a-zA-Z0-9_-]/g, '') : 'new'),
+    [initialArticle.id],
+  );
+  const localDraftStorageKey = `ixh_article_draft_${draftKey}`;
+
+  const [draft, setDraft] = useState<ArticleRecord>(initialPrepared);
+  const [docRevisionKey, setDocRevisionKey] = useState('init');
+  const [slugLocked, setSlugLocked] = useState(Boolean(initialArticle.id && initialArticle.slug));
+  const [activeTab, setActiveTab] = useState<'write' | 'seo' | 'preview'>('write');
+  const [previewViewport, setPreviewViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+  const [tagInput, setTagInput] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [showMediaPicker, setShowMediaPicker] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [autosaveStatus, setAutosaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [recoverableDraft, setRecoverableDraft] = useState<StoredDraft | null>(null);
+
+  const imageAssets = useMemo(
+    () => mediaLibrary.filter((m) => m.kind !== 'file'),
+    [mediaLibrary],
   );
 
-  const criticalFailures = preflightChecks.filter((c) => c.critical && c.status === 'fail');
+  // Periksa draf lokal & server saat modal dibuka
+  useEffect(() => {
+    let cancelled = false;
+    const baseTime = new Date(initialPrepared.updatedAt || 0).getTime() || 0;
 
-  const updateTitle = (title: string) => {
-    setDraft((prev) => {
+    (async () => {
+      let best: StoredDraft | null = null;
+      try {
+        const raw = window.localStorage.getItem(localDraftStorageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as StoredDraft;
+          if (parsed?.savedAt && parsed?.article) best = parsed;
+        }
+      } catch {
+        // Abaikan storage corrupt
+      }
+
+      try {
+        const res = await fetch(`/api/admin/articles/draft/${encodeURIComponent(draftKey)}`, {
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const json = (await res.json()) as { draft?: StoredDraft | null };
+          const srv = json.draft;
+          if (srv?.savedAt && srv?.article) {
+            const srvTs = new Date(srv.savedAt).getTime() || 0;
+            const bestTs = best ? new Date(best.savedAt).getTime() || 0 : 0;
+            if (srvTs > bestTs) best = srv;
+          }
+        }
+      } catch {
+        // Offline / server tidak merespons
+      }
+
+      if (!cancelled && best) {
+        const bestTs = new Date(best.savedAt).getTime() || 0;
+        if (bestTs > baseTime + 2000) {
+          setRecoverableDraft(best);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [draftKey, localDraftStorageKey, initialPrepared.updatedAt]);
+
+  // Autosave debounced (~2 detik) ke localStorage & server saat dirty
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
+  useEffect(() => {
+    if (!dirty) return;
+    setAutosaveStatus('saving');
+    const timer = window.setTimeout(async () => {
+      const payload: StoredDraft = {
+        savedAt: new Date().toISOString(),
+        article: draftRef.current,
+      };
+      try {
+        window.localStorage.setItem(localDraftStorageKey, JSON.stringify(payload));
+      } catch {
+        // Abaikan bila kuota storage penuh
+      }
+      try {
+        await fetch(`/api/admin/articles/draft/${encodeURIComponent(draftKey)}`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+          },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        // Tetap aman tersimpan lokal
+      }
+      setAutosaveStatus('saved');
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [dirty, draft, draftKey, localDraftStorageKey, csrfToken]);
+
+  // Peringatan keluar tab jika ada perubahan belum disimpan
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
+
+  const clearSavedDrafts = async () => {
+    try {
+      window.localStorage.removeItem(localDraftStorageKey);
+    } catch {
+      // Abaikan
+    }
+    try {
+      await fetch(`/api/admin/articles/draft/${encodeURIComponent(draftKey)}`, {
+        method: 'DELETE',
+        headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : undefined,
+      });
+    } catch {
+      // Abaikan
+    }
+  };
+
+  const patchDraft = (updater: (prev: ArticleRecord) => ArticleRecord) => {
+    setDraft((prev) => updater(prev));
+    setDirty(true);
+  };
+
+  const handleTitleChange = (title: string) => {
+    patchDraft((prev) => {
       const nextSlug = slugLocked ? prev.slug : slugify(title);
       return {
         ...prev,
@@ -78,477 +262,351 @@ export function ArticleEditorModal({
         slug: nextSlug,
         seo: {
           ...prev.seo,
-          seoTitle: prev.seo.seoTitle === prev.title || !prev.seo.seoTitle ? title : prev.seo.seoTitle,
-          canonicalUrl: getCanonicalArticleUrl(siteOrigin, nextSlug),
+          canonicalUrl: nextSlug ? getCanonicalArticleUrl(siteOrigin, nextSlug) : prev.seo.canonicalUrl,
         },
       };
     });
   };
 
-  const addBlock = (type: ContentBlockType) => {
-    const newBlock: ContentBlock = {
-      id: `blk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      type,
-      level: type === 'heading' ? 2 : undefined,
-      text: type === 'list' || type === 'image' ? undefined : '',
-      items: type === 'list' ? [''] : undefined,
-      ordered: type === 'list' ? false : undefined,
-    };
-    setDraft((prev) => ({ ...prev, blocks: [...prev.blocks, newBlock] }));
-  };
-
-  const updateBlock = (id: string, patch: Partial<ContentBlock>) => {
-    setDraft((prev) => ({
+  const handleBodyChange = (nextBody: TipTapDoc) => {
+    const mins = computeReadingMinutes(countDocWords(nextBody));
+    patchDraft((prev) => ({
       ...prev,
-      blocks: prev.blocks.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+      body: nextBody,
+      bodyVersion: 2,
+      readingMinutes: mins,
     }));
   };
 
-  const moveBlock = (index: number, dir: -1 | 1) => {
-    const target = index + dir;
-    if (target < 0 || target >= draft.blocks.length) return;
-    setDraft((prev) => {
-      const next = [...prev.blocks];
-      const [item] = next.splice(index, 1);
-      next.splice(target, 0, item);
-      return { ...prev, blocks: next };
+  const addTagsFromString = (raw: string) => {
+    const parts = raw
+      .split(',')
+      .map((t) => t.replace(/^#+/, '').trim())
+      .filter(Boolean);
+    if (parts.length === 0) return;
+    patchDraft((prev) => {
+      const existing = prev.tags ?? [];
+      const lower = new Set(existing.map((t) => t.toLowerCase()));
+      const merged = [...existing];
+      for (const p of parts) {
+        if (!lower.has(p.toLowerCase()) && merged.length < 12) {
+          lower.add(p.toLowerCase());
+          merged.push(p);
+        }
+      }
+      return { ...prev, tags: merged };
     });
   };
 
-  const removeBlock = (id: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      blocks: prev.blocks.filter((b) => b.id !== id),
-    }));
+  const preflightChecks = useMemo(
+    () => runArticleSeoPreflight(draft, allArticles, siteOrigin),
+    [draft, allArticles, siteOrigin],
+  );
+  const criticalFails = preflightChecks.filter((c) => c.critical && c.status === 'fail');
+
+  const handleRequestClose = () => {
+    if (dirty) setConfirmDiscardOpen(true);
+    else onClose();
   };
 
-  const handleFeaturedFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const alt = uploadAlt.trim() || draft.featuredImageAlt?.trim() || draft.title.trim();
-    if (!alt) {
-      setError('Isi alt text gambar terlebih dahulu sebelum mengunggah foto.');
-      return;
+  const handleSubmit = async (overrideStatus?: ContentStatus) => {
+    setErrorMsg(null);
+    const nextStatus = overrideStatus ?? draft.status;
+    const finalAuthor = (draft.authorName || draft.author || 'Tim Redaksi IX-H').trim();
+    const finalSlug = slugify(draft.slug || draft.title);
+    const pendingTag = tagInput.trim().replace(/^#+/, '');
+    const tags = [...(draft.tags ?? [])];
+    if (pendingTag && !tags.some((t) => t.toLowerCase() === pendingTag.toLowerCase())) {
+      tags.push(pendingTag);
     }
-    setError(null);
-    setUploading(true);
-    try {
-      const asset = await onUploadMedia(file, alt, uploadCredit);
-      setDraft((prev) => ({
-        ...prev,
-        featuredImage: asset.url,
-        featuredImageAlt: asset.altText,
-        featuredImageCredit: asset.credit,
-      }));
-      setUploadAlt('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal mengunggah gambar.');
-    } finally {
-      setUploading(false);
-    }
-  };
 
-  const handleSave = async (targetStatus?: ContentStatus) => {
-    setError(null);
-    const nextDraft: ArticleRecord = {
+    const toSave: ArticleRecord = {
       ...draft,
-      status: targetStatus ?? draft.status,
-      slug: slugify(draft.slug || draft.title),
+      slug: finalSlug,
+      status: nextStatus,
+      author: finalAuthor,
+      authorName: finalAuthor,
+      editorName: (draft.editorName || '').trim(),
+      photographer: (draft.photographer || '').trim(),
+      tags,
+      body: draft.body ?? getArticleTipTapDoc(draft),
+      bodyVersion: 2,
+      readingMinutes: computeReadingMinutes(countDocWords(draft.body ?? getArticleTipTapDoc(draft))),
       seo: {
         ...draft.seo,
-        seoTitle: draft.seo.seoTitle || draft.title,
-        metaDescription: draft.seo.metaDescription || draft.excerpt,
-        canonicalUrl:
-          draft.seo.canonicalUrl ||
-          getCanonicalArticleUrl(siteOrigin, slugify(draft.slug || draft.title)),
+        canonicalUrl: draft.seo.canonicalUrl.trim() || getCanonicalArticleUrl(siteOrigin, finalSlug),
       },
     };
 
-    if (nextDraft.status === 'published' && criticalFailures.length > 0) {
-      setError(
-        `Periksa checklist pra-publikasi terlebih dahulu: ${criticalFailures[0].label} (${criticalFailures[0].detail})`,
+    if ((nextStatus === 'published' || nextStatus === 'scheduled') && criticalFails.length > 0) {
+      setActiveTab('seo');
+      setErrorMsg(
+        `Perbaiki ${criticalFails.length} pemeriksaan penting sebelum menerbitkan artikel.`,
       );
-      setActivePanel('seo');
+      return;
+    }
+    if (!toSave.title.trim()) {
+      setActiveTab('write');
+      setErrorMsg('Judul artikel wajib diisi.');
       return;
     }
 
     setSaving(true);
     try {
-      await onSave(nextDraft);
+      await onSave(toSave);
+      setDirty(false);
+      await clearSavedDrafts();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menyimpan artikel.');
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan artikel.');
     } finally {
       setSaving(false);
     }
   };
 
+  const previewPayload = useMemo<PublicSitePayload>(
+    () => ({
+      settings,
+      stats: { students: settings.studentCount, officers: 0, galleryPhotos: 0, articlesAndEvents: allArticles.length },
+      articles: allArticles,
+      events: [],
+      students: [],
+      structure: [],
+      gallery: [],
+      guestbook: [],
+    }),
+    [settings, allArticles],
+  );
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0F2542]/70 flex items-center justify-center p-2 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-label="Editor Artikel CMS IX-H"
+      aria-label={draft.id ? `Sunting artikel ${draft.title}` : 'Buat artikel baru'}
+      className="fixed inset-0 z-50 bg-[#0F2542]/70 flex flex-col"
     >
-      <div className="w-full max-w-6xl rounded-3xl bg-white shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
-        {/* Header Bar */}
-        <div className="bg-[#17365D] text-white px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+      {/* Top Bar Modal */}
+      <header className="bg-[#17365D] text-white px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 border-b border-white/10">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={handleRequestClose}
+            aria-label="Tutup editor"
+            className="min-w-[42px] min-h-[42px] rounded-xl bg-white/10 hover:bg-white/20 inline-flex items-center justify-center cursor-pointer shrink-0"
+          >
+            <X size={19} />
+          </button>
           <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#F5A31A]">
-              Editor Editorial IX-H
-            </p>
-            <h2 className="text-lg font-extrabold text-white truncate">
-              {draft.title || 'Artikel Baru'}
+            <h2 className="text-sm sm:text-base font-extrabold truncate">
+              {draft.id ? 'Sunting Artikel' : 'Tulis Artikel Baru'}
             </h2>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {[
-              { id: 'editor', label: 'Konten & Blok' },
-              { id: 'seo', label: `SEO & Checklist (${criticalFailures.length} isu)` },
-              { id: 'preview', label: 'Pratinjau' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActivePanel(tab.id as 'editor' | 'seo' | 'preview')}
-                className={`px-4 py-2 rounded-full text-xs font-bold cursor-pointer transition-colors ${
-                  activePanel === tab.id
-                    ? 'bg-[#F5A31A] text-[#17365D]'
-                    : 'bg-white/10 text-white hover:bg-white/20'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Tutup editor artikel"
-              className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 inline-flex items-center justify-center focus-visible:outline-[#F5A31A] cursor-pointer ml-2"
-            >
-              <X size={18} aria-hidden="true" />
-            </button>
+            <p className="text-xs text-white/75 truncate">
+              {autosaveStatus === 'saving'
+                ? 'Menyimpan draf otomatis...'
+                : autosaveStatus === 'saved'
+                  ? 'Draf otomatis tersimpan'
+                  : dirty
+                    ? 'Ada perubahan belum disimpan'
+                    : 'Semua perubahan tersimpan'}
+            </p>
           </div>
         </div>
 
-        {error && (
-          <div role="alert" className="bg-red-50 border-b border-red-200 px-6 py-3 text-xs font-semibold text-red-800">
-            {error}
-          </div>
-        )}
+        {/* Switcher Tab */}
+        <div className="flex items-center gap-1 rounded-xl bg-[#0F2542] p-1">
+          {([
+            { id: 'write', label: 'Tulis', icon: <FileText size={14} /> },
+            {
+              id: 'seo',
+              label: `SEO${criticalFails.length > 0 ? ` (${criticalFails.length})` : ''}`,
+              icon: <SearchCheck size={14} />,
+            },
+            { id: 'preview', label: 'Pratinjau', icon: <Eye size={14} /> },
+          ] as const).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              aria-pressed={activeTab === t.id}
+              className={`min-h-[38px] px-3 sm:px-3.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                activeTab === t.id
+                  ? 'bg-[#F5A31A] text-[#17365D]'
+                  : 'text-white/85 hover:bg-white/10'
+              }`}
+            >
+              {t.icon}
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {activePanel === 'editor' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Main Editor */}
-              <div className="lg:col-span-8 space-y-5">
+        {/* Tombol Simpan */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSubmit('draft')}
+            className="min-h-[42px] px-3.5 sm:px-4 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+          >
+            Simpan Draf
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSubmit()}
+            className="min-h-[42px] px-4 sm:px-5 rounded-xl bg-[#F5A31A] hover:bg-[#e5940d] text-[#17365D] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Save size={14} />
+            <span>{saving ? 'Menyimpan...' : draft.status === 'published' ? 'Terbitkan' : 'Simpan'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Isi Utama Modal */}
+      <div className="flex-1 overflow-y-auto bg-[#EAF1F8]">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+          {/* Banner pemulihan draf otomatis */}
+          {recoverableDraft && (
+            <div className="rounded-2xl border border-[#245A92]/30 bg-white px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ixh-shadow-card">
+              <div className="text-xs sm:text-sm text-[#17365D]">
+                <strong>Ditemukan draf tersimpan otomatis</strong> dari{' '}
+                <span className="tabular-nums">
+                  {formatIndonesianShortDateTimeWib(recoverableDraft.savedAt)}
+                </span>
+                . Pulihkan perubahan tersebut?
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const body = getArticleTipTapDoc(recoverableDraft.article);
+                    setDraft({ ...recoverableDraft.article, body, bodyVersion: 2 });
+                    setDocRevisionKey(`recover-${Date.now()}`);
+                    setDirty(true);
+                    setRecoverableDraft(null);
+                  }}
+                  className="min-h-[40px] px-4 rounded-xl bg-[#17365D] text-white text-xs font-bold cursor-pointer"
+                >
+                  Pulihkan draf
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecoverableDraft(null);
+                    void clearSavedDrafts();
+                  }}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
+                >
+                  Abaikan
+                </button>
+              </div>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div
+              role="alert"
+              className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-sm font-semibold text-red-800 flex items-center justify-between gap-3"
+            >
+              <span>{errorMsg}</span>
+              <button
+                type="button"
+                onClick={() => setErrorMsg(null)}
+                className="text-xs underline cursor-pointer shrink-0"
+              >
+                Tutup
+              </button>
+            </div>
+          )}
+
+          {/* TAB TULIS */}
+          {activeTab === 'write' && (
+            <div className="space-y-5">
+              {/* Kartu Judul & Ringkasan */}
+              <div className="rounded-3xl bg-white p-5 sm:p-7 ixh-shadow-card space-y-4">
                 <div>
-                  <label htmlFor="art-title" className="block text-xs font-bold uppercase tracking-wider text-[#17365D] mb-1.5">
+                  <label htmlFor="art-title" className="block text-xs font-bold text-[#17365D] mb-1.5">
                     Judul Artikel *
                   </label>
                   <input
                     id="art-title"
                     type="text"
                     value={draft.title}
-                    onChange={(e) => updateTitle(e.target.value)}
-                    placeholder="Contoh: Kegiatan Class Meeting Semester Ganjil IX-H"
-                    className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-base font-bold text-[#17365D] focus:outline-2 focus:outline-[#3978B9]"
+                    onChange={(e) => handleTitleChange(e.target.value)}
+                    placeholder="Tulis judul berita atau pengumuman yang jelas dan informatif..."
+                    className="w-full rounded-xl border border-slate-200 px-4 py-3 font-newsreader text-xl sm:text-2xl font-bold text-[#17365D] focus-visible:outline-2 focus-visible:outline-[#245A92]"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="art-slug" className="block text-xs font-bold uppercase tracking-wider text-[#17365D] mb-1.5">
-                      Slug URL
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label htmlFor="art-slug" className="text-xs font-bold text-[#17365D]">
+                      Slug URL (/berita/…)
                     </label>
-                    <input
-                      id="art-slug"
-                      type="text"
-                      value={draft.slug}
-                      onChange={(e) => {
-                        setSlugLocked(true);
-                        const clean = slugify(e.target.value);
-                        setDraft((prev) => ({
-                          ...prev,
-                          slug: clean,
-                          seo: {
-                            ...prev.seo,
-                            canonicalUrl: getCanonicalArticleUrl(siteOrigin, clean),
-                          },
-                        }));
-                      }}
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 font-mono text-xs text-[#17365D]"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setSlugLocked((v) => !v)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#245A92] hover:underline cursor-pointer"
+                    >
+                      {slugLocked ? <Lock size={12} /> : <Unlock size={12} />}
+                      <span>{slugLocked ? 'Slug terkunci' : 'Ikuti judul otomatis'}</span>
+                    </button>
                   </div>
-                  <div>
-                    <label htmlFor="art-author" className="block text-xs font-bold uppercase tracking-wider text-[#17365D] mb-1.5">
-                      Penulis / Redaksi *
-                    </label>
-                    <input
-                      id="art-author"
-                      type="text"
-                      value={draft.author}
-                      onChange={(e) => setDraft((prev) => ({ ...prev, author: e.target.value }))}
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-[#17365D]"
-                    />
-                  </div>
+                  <input
+                    id="art-slug"
+                    type="text"
+                    value={draft.slug}
+                    onChange={(e) => {
+                      setSlugLocked(true);
+                      const cleaned = slugify(e.target.value);
+                      patchDraft((prev) => ({
+                        ...prev,
+                        slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'),
+                        seo: {
+                          ...prev.seo,
+                          canonicalUrl: cleaned ? getCanonicalArticleUrl(siteOrigin, cleaned) : prev.seo.canonicalUrl,
+                        },
+                      }));
+                    }}
+                    placeholder="judul-artikel-ix-h"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 min-h-[44px] text-xs sm:text-sm font-mono text-[#17365D]"
+                  />
                 </div>
 
                 <div>
-                  <label htmlFor="art-excerpt" className="block text-xs font-bold uppercase tracking-wider text-[#17365D] mb-1.5">
-                    Ringkasan (Excerpt)
+                  <label htmlFor="art-excerpt" className="block text-xs font-bold text-[#17365D] mb-1.5">
+                    Ringkasan / Lead Artikel
                   </label>
                   <textarea
                     id="art-excerpt"
                     rows={2}
                     value={draft.excerpt}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        excerpt: e.target.value,
-                        seo: {
-                          ...prev.seo,
-                          metaDescription:
-                            prev.seo.metaDescription === prev.excerpt || !prev.seo.metaDescription
-                              ? e.target.value
-                              : prev.seo.metaDescription,
-                        },
-                      }))
-                    }
-                    placeholder="Ringkasan singkat kegiatan (1-2 kalimat)..."
-                    className="w-full rounded-2xl border border-slate-200 px-4 py-2.5 text-sm text-[#334155]"
+                    onChange={(e) => patchDraft((prev) => ({ ...prev, excerpt: e.target.value }))}
+                    placeholder="Teras berita singkat 1–2 kalimat yang tampil di bawah judul dan kartu arsip..."
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-[#334155]"
                   />
-                </div>
-
-                {/* Structured Block Editor */}
-                <div className="rounded-2xl border border-slate-200 p-5 bg-slate-50/60">
-                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                    <h3 className="text-sm font-extrabold text-[#17365D]">
-                      Blok Isi Artikel Terstruktur
-                    </h3>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => addBlock('paragraph')}
-                        className="inline-flex items-center gap-1 rounded-full bg-white border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#17365D] hover:bg-[#EAF1F8] cursor-pointer"
-                      >
-                        <Type size={13} aria-hidden="true" /> Paragraf
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => addBlock('heading')}
-                        className="inline-flex items-center gap-1 rounded-full bg-white border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#17365D] hover:bg-[#EAF1F8] cursor-pointer"
-                      >
-                        <Heading size={13} aria-hidden="true" /> Subjudul
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => addBlock('list')}
-                        className="inline-flex items-center gap-1 rounded-full bg-white border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#17365D] hover:bg-[#EAF1F8] cursor-pointer"
-                      >
-                        <List size={13} aria-hidden="true" /> Daftar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => addBlock('blockquote')}
-                        className="inline-flex items-center gap-1 rounded-full bg-white border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#17365D] hover:bg-[#EAF1F8] cursor-pointer"
-                      >
-                        <Quote size={13} aria-hidden="true" /> Kutipan
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => addBlock('image')}
-                        className="inline-flex items-center gap-1 rounded-full bg-white border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#17365D] hover:bg-[#EAF1F8] cursor-pointer"
-                      >
-                        <ImageIcon size={13} aria-hidden="true" /> Gambar
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    {draft.blocks.map((block, idx) => (
-                      <div key={block.id} className="rounded-2xl bg-white p-4 border border-slate-200">
-                        <div className="flex items-center justify-between gap-2 mb-2.5">
-                          <span className="font-mono text-[11px] font-bold uppercase text-[#3978B9]">
-                            {idx + 1}. {block.type}
-                          </span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => moveBlock(idx, -1)}
-                              aria-label="Naikkan blok"
-                              className="p-1 rounded hover:bg-slate-100 cursor-pointer"
-                            >
-                              <ArrowUp size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => moveBlock(idx, 1)}
-                              aria-label="Turunkan blok"
-                              className="p-1 rounded hover:bg-slate-100 cursor-pointer"
-                            >
-                              <ArrowDown size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => removeBlock(block.id)}
-                              aria-label="Hapus blok"
-                              className="p-1 rounded text-red-600 hover:bg-red-50 cursor-pointer"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </div>
-
-                        {block.type === 'heading' && (
-                          <div className="flex gap-2">
-                            <select
-                              value={block.level ?? 2}
-                              onChange={(e) =>
-                                updateBlock(block.id, { level: Number(e.target.value) as 2 | 3 })
-                              }
-                              className="rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold text-[#17365D]"
-                            >
-                              <option value={2}>H2</option>
-                              <option value={3}>H3</option>
-                            </select>
-                            <input
-                              type="text"
-                              value={block.text ?? ''}
-                              onChange={(e) => updateBlock(block.id, { text: e.target.value })}
-                              placeholder="Tulis subjudul..."
-                              className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-[#17365D]"
-                            />
-                          </div>
-                        )}
-
-                        {block.type === 'paragraph' && (
-                          <textarea
-                            rows={3}
-                            value={block.text ?? ''}
-                            onChange={(e) => updateBlock(block.id, { text: e.target.value })}
-                            placeholder="Tulis paragraf artikel dengan fakta yang jelas..."
-                            className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-[#334155]"
-                          />
-                        )}
-
-                        {block.type === 'blockquote' && (
-                          <div className="space-y-2">
-                            <textarea
-                              rows={2}
-                              value={block.text ?? ''}
-                              onChange={(e) => updateBlock(block.id, { text: e.target.value })}
-                              placeholder="Kutipan narasumber atau siswa..."
-                              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm italic text-[#17365D]"
-                            />
-                            <input
-                              type="text"
-                              value={block.attribution ?? ''}
-                              onChange={(e) => updateBlock(block.id, { attribution: e.target.value })}
-                              placeholder="Sumber kutipan (opsional)"
-                              className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs"
-                            />
-                          </div>
-                        )}
-
-                        {block.type === 'list' && (
-                          <div className="space-y-2">
-                            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#17365D]">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(block.ordered)}
-                                onChange={(e) => updateBlock(block.id, { ordered: e.target.checked })}
-                              />
-                              <span>Daftar bernomor (1, 2, 3...)</span>
-                            </label>
-                            <textarea
-                              rows={3}
-                              value={(block.items ?? []).join('\n')}
-                              onChange={(e) =>
-                                updateBlock(block.id, { items: e.target.value.split('\n') })
-                              }
-                              placeholder="Satu poin per baris..."
-                              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                            />
-                          </div>
-                        )}
-
-                        {block.type === 'image' && (
-                          <div className="space-y-2">
-                            <div className="flex flex-wrap gap-2">
-                              <input
-                                type="text"
-                                value={block.imageUrl ?? ''}
-                                onChange={(e) => updateBlock(block.id, { imageUrl: e.target.value })}
-                                placeholder="URL gambar (pilih dari pustaka media atau tempel URL)"
-                                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                              />
-                              {mediaLibrary.length > 0 && (
-                                <select
-                                  value=""
-                                  onChange={(e) => {
-                                    const picked = mediaLibrary.find((m) => m.url === e.target.value);
-                                    if (picked) {
-                                      updateBlock(block.id, {
-                                        imageUrl: picked.url,
-                                        imageAlt: picked.altText,
-                                        imageCredit: picked.credit,
-                                      });
-                                    }
-                                  }}
-                                  className="rounded-xl border border-slate-200 px-2.5 py-2 text-xs"
-                                >
-                                  <option value="">Pilih dari Media...</option>
-                                  {mediaLibrary.map((m) => (
-                                    <option key={m.id} value={m.url}>
-                                      {m.filename}
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
-                            </div>
-                            <input
-                              type="text"
-                              value={block.imageAlt ?? ''}
-                              onChange={(e) => updateBlock(block.id, { imageAlt: e.target.value })}
-                              placeholder="Alt text deskriptif (wajib untuk aksesibilitas)"
-                              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                            />
-                            <div className="grid grid-cols-2 gap-2">
-                              <input
-                                type="text"
-                                value={block.imageCaption ?? ''}
-                                onChange={(e) =>
-                                  updateBlock(block.id, { imageCaption: e.target.value })
-                                }
-                                placeholder="Keterangan foto (opsional)"
-                                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs"
-                              />
-                              <input
-                                type="text"
-                                value={block.imageCredit ?? ''}
-                                onChange={(e) =>
-                                  updateBlock(block.id, { imageCredit: e.target.value })
-                                }
-                                placeholder="Kredit foto (opsional)"
-                                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs"
-                              />
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
                 </div>
               </div>
 
-              {/* Metadata & Media Sidebar */}
-              <div className="lg:col-span-4 space-y-5">
-                <div className="rounded-2xl bg-[#EAF1F8] p-5 space-y-4">
-                  <h3 className="text-sm font-extrabold text-[#17365D]">Metadata Publikasi</h3>
+              {/* Editor TipTap Rich Text */}
+              <Suspense fallback={<EditorLoadingFallback />}>
+                <LazyTipTapArticleEditor
+                  initialDoc={draft.body ?? getArticleTipTapDoc(draft)}
+                  docRevisionKey={docRevisionKey}
+                  allArticles={allArticles}
+                  currentArticleId={draft.id}
+                  mediaLibrary={mediaLibrary}
+                  onUploadMedia={onUploadMedia}
+                  onUploadFile={onUploadFile}
+                  onChange={handleBodyChange}
+                />
+              </Suspense>
 
+              {/* Metadata Publikasi, Byline & Tag (sama di seluler & desktop) */}
+              <div className="rounded-3xl bg-white p-5 sm:p-7 ixh-shadow-card space-y-5">
+                <h3 className="text-base font-extrabold text-[#17365D]">
+                  Metadata Publikasi &amp; Redaksi
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   <div>
                     <label htmlFor="art-kind" className="block text-xs font-bold text-[#17365D] mb-1">
                       Jenis Konten
@@ -557,149 +615,359 @@ export function ArticleEditorModal({
                       id="art-kind"
                       value={draft.kind}
                       onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, kind: e.target.value as ArticleKind }))
+                        patchDraft((prev) => ({ ...prev, kind: e.target.value as ArticleKind }))
                       }
-                      className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-sm text-[#17365D]"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 min-h-[44px] text-sm"
                     >
-                      <option value="berita">Berita / Laporan</option>
+                      <option value="berita">Berita</option>
                       <option value="pengumuman">Pengumuman</option>
                     </select>
                   </div>
 
                   <div>
                     <label htmlFor="art-category" className="block text-xs font-bold text-[#17365D] mb-1">
-                      Kategori
+                      Kategori *
                     </label>
                     <input
                       id="art-category"
+                      list="ixh-article-categories"
                       type="text"
                       value={draft.category}
-                      onChange={(e) => setDraft((prev) => ({ ...prev, category: e.target.value }))}
-                      placeholder="Kegiatan Sekolah, Akademik, Prestasi, Seni"
-                      className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-sm text-[#17365D]"
+                      onChange={(e) => patchDraft((prev) => ({ ...prev, category: e.target.value }))}
+                      placeholder="Kegiatan Sekolah"
+                      className="w-full rounded-xl border border-slate-200 px-3 min-h-[44px] text-sm"
                     />
+                    <datalist id="ixh-article-categories">
+                      {DEFAULT_CATEGORIES.map((c) => (
+                        <option key={c} value={c} />
+                      ))}
+                    </datalist>
                   </div>
 
                   <div>
                     <label htmlFor="art-status" className="block text-xs font-bold text-[#17365D] mb-1">
-                      Status Editorial
+                      Status Publikasi
                     </label>
                     <select
                       id="art-status"
                       value={draft.status}
                       onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, status: e.target.value as ContentStatus }))
+                        patchDraft((prev) => ({ ...prev, status: e.target.value as ContentStatus }))
                       }
-                      className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-sm text-[#17365D]"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 min-h-[44px] text-sm"
                     >
                       <option value="draft">Draft</option>
-                      <option value="review">Menunggu Tinjauan (Review)</option>
-                      <option value="scheduled">Terjadwal</option>
-                      <option value="published">Diterbitkan (Published)</option>
-                      <option value="archived">Diarsipkan</option>
+                      <option value="review">Review</option>
+                      <option value="scheduled">Terjadwal (Scheduled)</option>
+                      <option value="published">Terbit (Published)</option>
+                      <option value="archived">Arsip (Archived)</option>
                     </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="art-author" className="block text-xs font-bold text-[#17365D] mb-1">
+                      Penulis *
+                    </label>
+                    <input
+                      id="art-author"
+                      type="text"
+                      value={draft.authorName ?? draft.author}
+                      onChange={(e) =>
+                        patchDraft((prev) => ({
+                          ...prev,
+                          authorName: e.target.value,
+                          author: e.target.value,
+                        }))
+                      }
+                      placeholder="Tim Redaksi IX-H"
+                      className="w-full rounded-xl border border-slate-200 px-3 min-h-[44px] text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="art-editor" className="block text-xs font-bold text-[#17365D] mb-1">
+                      Editor (opsional)
+                    </label>
+                    <input
+                      id="art-editor"
+                      type="text"
+                      value={draft.editorName ?? ''}
+                      onChange={(e) => patchDraft((prev) => ({ ...prev, editorName: e.target.value }))}
+                      placeholder="Nama editor"
+                      className="w-full rounded-xl border border-slate-200 px-3 min-h-[44px] text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="art-photo-credit" className="block text-xs font-bold text-[#17365D] mb-1">
+                      Kredit Fotografer (opsional)
+                    </label>
+                    <input
+                      id="art-photo-credit"
+                      type="text"
+                      value={draft.photographer ?? ''}
+                      onChange={(e) => patchDraft((prev) => ({ ...prev, photographer: e.target.value }))}
+                      placeholder="Dokumentasi IX-H"
+                      className="w-full rounded-xl border border-slate-200 px-3 min-h-[44px] text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="art-pub-date" className="block text-xs font-bold text-[#17365D] mb-1">
+                      Tanggal &amp; Jam Terbit (WIB)
+                    </label>
+                    <input
+                      id="art-pub-date"
+                      type="datetime-local"
+                      value={isoToWibInputValue(draft.publishedAt)}
+                      onChange={(e) =>
+                        patchDraft((prev) => ({
+                          ...prev,
+                          publishedAt: toWibIsoString(e.target.value),
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 min-h-[44px] text-sm font-mono"
+                    />
                   </div>
 
                   {draft.status === 'scheduled' && (
                     <div>
-                      <label htmlFor="art-sched" className="block text-xs font-bold text-[#17365D] mb-1">
-                        Jadwal Terbit
+                      <label htmlFor="art-sched-date" className="block text-xs font-bold text-[#17365D] mb-1">
+                        Jadwal Tayang Otomatis (WIB)
                       </label>
                       <input
-                        id="art-sched"
+                        id="art-sched-date"
                         type="datetime-local"
-                        value={(draft.scheduledFor || '').slice(0, 16)}
+                        value={isoToWibInputValue(draft.scheduledFor || draft.publishedAt)}
                         onChange={(e) =>
-                          setDraft((prev) => ({
+                          patchDraft((prev) => ({
                             ...prev,
-                            scheduledFor: e.target.value ? new Date(e.target.value).toISOString() : undefined,
+                            scheduledFor: toWibIsoString(e.target.value),
                           }))
                         }
-                        className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-[#17365D]"
+                        className="w-full rounded-xl border border-slate-200 px-3 min-h-[44px] text-sm font-mono"
                       />
                     </div>
                   )}
 
-                  <div>
-                    <label htmlFor="art-pubdate" className="block text-xs font-bold text-[#17365D] mb-1">
-                      Tanggal Publikasi
+                  <div className="flex items-center pt-5">
+                    <label className="inline-flex items-center gap-2.5 text-sm font-semibold text-[#17365D] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draft.featured}
+                        onChange={(e) =>
+                          patchDraft((prev) => ({ ...prev, featured: e.target.checked }))
+                        }
+                        className="w-4 h-4 accent-[#17365D]"
+                      />
+                      <span>Tandai sebagai artikel utama</span>
                     </label>
-                    <input
-                      id="art-pubdate"
-                      type="date"
-                      value={draft.publishedAt.slice(0, 10)}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          publishedAt: e.target.value
-                            ? new Date(`${e.target.value}T08:00:00Z`).toISOString()
-                            : prev.publishedAt,
-                        }))
-                      }
-                      className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-[#17365D]"
-                    />
                   </div>
-
-                  <label className="inline-flex items-center gap-2 text-xs font-bold text-[#17365D]">
-                    <input
-                      type="checkbox"
-                      checked={draft.featured}
-                      onChange={(e) => setDraft((prev) => ({ ...prev, featured: e.target.checked }))}
-                    />
-                    <span>Tampilkan di Kegiatan Unggulan Beranda</span>
-                  </label>
                 </div>
 
-                {/* Featured Image & Upload */}
-                <div className="rounded-2xl bg-[#EAF1F8] p-5 space-y-3">
-                  <h3 className="text-sm font-extrabold text-[#17365D]">Gambar Utama</h3>
-                  {draft.featuredImage && (
+                {/* Tags */}
+                <div>
+                  <label htmlFor="art-tags" className="block text-xs font-bold text-[#17365D] mb-1.5">
+                    Tag Topik (pisahkan dengan koma atau Enter)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                    {(draft.tags ?? []).map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#EAF1F8] text-[#17365D] px-3 py-1 text-xs font-semibold"
+                      >
+                        <span>#{tag}</span>
+                        <button
+                          type="button"
+                          aria-label={`Hapus tag ${tag}`}
+                          onClick={() =>
+                            patchDraft((prev) => ({
+                              ...prev,
+                              tags: (prev.tags ?? []).filter((t) => t !== tag),
+                            }))
+                          }
+                          className="text-slate-500 hover:text-red-700 cursor-pointer"
+                        >
+                          <X size={13} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      id="art-tags"
+                      type="text"
+                      value={tagInput}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val.includes(',')) {
+                          addTagsFromString(val);
+                          setTagInput('');
+                        } else {
+                          setTagInput(val);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addTagsFromString(tagInput);
+                          setTagInput('');
+                        }
+                      }}
+                      placeholder="Contoh: belajar, diskusi, spensari"
+                      className="flex-1 rounded-xl border border-slate-200 px-3.5 min-h-[44px] text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        addTagsFromString(tagInput);
+                        setTagInput('');
+                      }}
+                      className="min-h-[44px] px-4 rounded-xl bg-[#EAF1F8] hover:bg-[#17365D] text-[#17365D] hover:text-white text-xs font-bold cursor-pointer"
+                    >
+                      Tambah
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Foto Utama */}
+              <div className="rounded-3xl bg-white p-5 sm:p-7 ixh-shadow-card space-y-4">
+                <h3 className="text-base font-extrabold text-[#17365D]">Foto Utama (Featured Image)</h3>
+                {draft.featuredImage && (
+                  <div className="relative rounded-2xl overflow-hidden border border-slate-200 aspect-video max-w-xl bg-[#EAF1F8]">
                     <img
                       src={draft.featuredImage}
-                      alt={draft.featuredImageAlt || 'Pratinjau gambar utama'}
-                      className="w-full h-36 object-cover rounded-xl"
+                      alt={draft.featuredImageAlt || draft.title}
+                      className="w-full h-full object-cover"
                     />
-                  )}
-                  <input
-                    type="text"
-                    value={draft.featuredImage ?? ''}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, featuredImage: e.target.value }))}
-                    placeholder="URL gambar utama"
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={draft.featuredImageAlt ?? ''}
-                    onChange={(e) =>
-                      setDraft((prev) => ({ ...prev, featuredImageAlt: e.target.value }))
-                    }
-                    placeholder="Alt text gambar utama *"
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
-                  />
-                  <div className="pt-2 border-t border-slate-200/70 space-y-2">
-                    <p className="text-[11px] font-bold uppercase text-[#245A92]">
-                      Atau Unggah Foto Baru (JPG/PNG/WebP)
-                    </p>
-                    <input
-                      type="text"
-                      value={uploadAlt}
-                      onChange={(e) => setUploadAlt(e.target.value)}
-                      placeholder="Alt text untuk foto unggahan"
-                      className="w-full rounded-xl bg-white border border-slate-200 px-3 py-1.5 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={uploadCredit}
-                      onChange={(e) => setUploadCredit(e.target.value)}
-                      placeholder="Kredit foto"
-                      className="w-full rounded-xl bg-white border border-slate-200 px-3 py-1.5 text-xs"
-                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchDraft((prev) => ({
+                          ...prev,
+                          featuredImage: '',
+                          featuredImageAlt: '',
+                        }))
+                      }
+                      aria-label="Hapus foto utama"
+                      className="absolute top-3 right-3 min-w-[38px] min-h-[38px] rounded-full bg-[#0F2542]/85 text-white inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  <label className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#17365D] text-white text-xs font-bold cursor-pointer">
+                    <Upload size={14} />
+                    <span>{uploadingCover ? 'Mengunggah...' : 'Unggah Foto Utama'}</span>
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
-                      disabled={uploading}
-                      onChange={handleFeaturedFileUpload}
-                      className="block w-full text-xs text-[#17365D]"
+                      className="sr-only"
+                      disabled={uploadingCover}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setErrorMsg(null);
+                        setUploadingCover(true);
+                        try {
+                          const alt =
+                            draft.featuredImageAlt?.trim() ||
+                            draft.title.trim() ||
+                            file.name.replace(/\.[^.]+$/, '');
+                          const asset = await onUploadMedia(
+                            file,
+                            alt,
+                            draft.featuredImageCredit?.trim() || 'Dokumentasi IX-H',
+                          );
+                          patchDraft((prev) => ({
+                            ...prev,
+                            featuredImage: asset.largeUrl || asset.url,
+                            featuredImageAlt: prev.featuredImageAlt?.trim() || asset.altText,
+                          }));
+                        } catch (err) {
+                          setErrorMsg(err instanceof Error ? err.message : 'Upload foto utama gagal.');
+                        } finally {
+                          setUploadingCover(false);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowMediaPicker((v) => !v)}
+                    className="min-h-[44px] px-4 rounded-xl bg-[#EAF1F8] text-[#17365D] text-xs font-bold cursor-pointer"
+                  >
+                    {showMediaPicker ? 'Tutup Pustaka Media' : `Pilih dari Media (${imageAssets.length})`}
+                  </button>
+                </div>
+
+                {showMediaPicker && imageAssets.length > 0 && (
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 max-h-48 overflow-y-auto p-2 rounded-2xl bg-slate-50 border border-slate-200">
+                    {imageAssets.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          patchDraft((prev) => ({
+                            ...prev,
+                            featuredImage: m.largeUrl || m.url,
+                            featuredImageAlt: prev.featuredImageAlt?.trim() || m.altText,
+                          }));
+                          setShowMediaPicker(false);
+                        }}
+                        className="rounded-xl overflow-hidden border border-slate-200 hover:border-[#F5A31A] cursor-pointer text-left bg-white"
+                      >
+                        <img src={m.thumbUrl || m.url} alt={m.altText} className="w-full h-20 object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-[#17365D] mb-1">
+                      Alt Text Foto Utama *
+                    </label>
+                    <input
+                      type="text"
+                      value={draft.featuredImageAlt ?? ''}
+                      onChange={(e) =>
+                        patchDraft((prev) => ({ ...prev, featuredImageAlt: e.target.value }))
+                      }
+                      placeholder="Deskripsi singkat foto"
+                      className="w-full rounded-xl border border-slate-200 px-3 min-h-[44px] text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#17365D] mb-1">
+                      Keterangan (Caption)
+                    </label>
+                    <input
+                      type="text"
+                      value={draft.featuredImageCaption ?? ''}
+                      onChange={(e) =>
+                        patchDraft((prev) => ({ ...prev, featuredImageCaption: e.target.value }))
+                      }
+                      placeholder="Opsional"
+                      className="w-full rounded-xl border border-slate-200 px-3 min-h-[44px] text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#17365D] mb-1">
+                      Kredit Foto
+                    </label>
+                    <input
+                      type="text"
+                      value={draft.featuredImageCredit ?? ''}
+                      onChange={(e) =>
+                        patchDraft((prev) => ({ ...prev, featuredImageCredit: e.target.value }))
+                      }
+                      placeholder="Dokumentasi IX-H"
+                      className="w-full rounded-xl border border-slate-200 px-3 min-h-[44px] text-sm"
                     />
                   </div>
                 </div>
@@ -707,269 +975,206 @@ export function ArticleEditorModal({
             </div>
           )}
 
-          {activePanel === 'seo' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-6 space-y-4">
+          {/* TAB SEO & CHECKLIST */}
+          {activeTab === 'seo' && (
+            <div className="space-y-5">
+              <div className="rounded-3xl bg-white p-5 sm:p-7 ixh-shadow-card space-y-3">
                 <h3 className="text-base font-extrabold text-[#17365D]">
-                  Pengaturan SEO &amp; Open Graph
+                  Pemeriksaan Pra-Terbit (SEO &amp; Kualitas)
                 </h3>
-                <div>
-                  <label htmlFor="seo-title" className="block text-xs font-bold text-[#17365D] mb-1">
-                    SEO Title
-                  </label>
-                  <input
-                    id="seo-title"
-                    type="text"
-                    value={draft.seo.seoTitle}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        seo: { ...prev.seo, seoTitle: e.target.value },
-                      }))
-                    }
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="seo-desc" className="block text-xs font-bold text-[#17365D] mb-1">
-                    Meta Description
-                  </label>
-                  <textarea
-                    id="seo-desc"
-                    rows={3}
-                    value={draft.seo.metaDescription}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        seo: { ...prev.seo, metaDescription: e.target.value },
-                      }))
-                    }
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="seo-canon" className="block text-xs font-bold text-[#17365D] mb-1">
-                    Canonical URL
-                  </label>
-                  <input
-                    id="seo-canon"
-                    type="text"
-                    value={draft.seo.canonicalUrl}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        seo: { ...prev.seo, canonicalUrl: e.target.value },
-                      }))
-                    }
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 font-mono text-xs"
-                  />
-                </div>
-                <label className="flex items-start gap-2.5 rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-[#17365D]">
-                  <input
-                    type="checkbox"
-                    checked={draft.seo.noIndex}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        seo: { ...prev.seo, noIndex: e.target.checked },
-                      }))
-                    }
-                    className="mt-0.5"
-                  />
-                  <span>
-                    <strong>Tandai noindex (kasus khusus)</strong>: Jika dicentang, halaman ini dikecualikan dari sitemap.xml dan disarankan tidak diindeks mesin pencari.
-                  </span>
-                </label>
-
-                {/* Approximate Search Snippet Preview */}
-                <div className="rounded-2xl border border-slate-200 p-5 bg-white">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-                    Perkiraan Cuplikan Pencarian (Hanya Simulasi)
-                  </p>
-                  <p className="text-xs font-mono text-emerald-700 truncate">
-                    {draft.seo.canonicalUrl || getCanonicalArticleUrl(siteOrigin, draft.slug || 'artikel')}
-                  </p>
-                  <p className="mt-1 text-lg font-semibold text-blue-700 leading-snug">
-                    {draft.seo.seoTitle || draft.title || 'Judul Artikel IX-H'}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                    {draft.seo.metaDescription ||
-                      draft.excerpt ||
-                      'Ringkasan artikel akan tampil di sini.'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="lg:col-span-6 space-y-4">
-                <h3 className="text-base font-extrabold text-[#17365D]">
-                  Checklist Pra-Publikasi &amp; Kualitas Editorial
-                </h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Checklist ini membantu memastikan kelengkapan teknis dan keakuratan data sebelum terbit. Lolos pengecekan tidak menjamin peringkat atau pengindeksan otomatis oleh Google.
-                </p>
-
-                <ul className="space-y-2.5">
-                  {preflightChecks.map((check) => (
-                    <li
-                      key={check.id}
-                      className="rounded-2xl border border-slate-200 p-3.5 flex items-start gap-3 bg-slate-50/70"
-                    >
-                      {check.status === 'pass' ? (
+                <ul className="divide-y divide-slate-100">
+                  {preflightChecks.map((chk) => (
+                    <li key={chk.id} className="py-3 flex items-start gap-3">
+                      {chk.status === 'pass' ? (
                         <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
-                      ) : check.status === 'warn' ? (
-                        <AlertTriangle size={18} className="text-[#F5A31A] shrink-0 mt-0.5" />
+                      ) : chk.status === 'warn' ? (
+                        <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
                       ) : (
                         <XCircle size={18} className="text-red-600 shrink-0 mt-0.5" />
                       )}
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#17365D]">{check.label}</p>
-                        <p className="text-xs text-slate-600 mt-0.5 break-words">{check.detail}</p>
+                      <div>
+                        <p className="text-sm font-bold text-[#17365D]">{chk.label}</p>
+                        <p className="text-xs text-slate-600 mt-0.5">{chk.detail}</p>
                       </div>
                     </li>
                   ))}
                 </ul>
               </div>
-            </div>
-          )}
 
-          {activePanel === 'preview' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#3978B9]">
-                  Pratinjau Tata Letak Artikel
-                </p>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewWidth('desktop')}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
-                      previewWidth === 'desktop'
-                        ? 'bg-[#17365D] text-white'
-                        : 'bg-[#EAF1F8] text-[#17365D]'
-                    }`}
-                  >
-                    <Monitor size={14} /> Desktop
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewWidth('mobile')}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
-                      previewWidth === 'mobile'
-                        ? 'bg-[#17365D] text-white'
-                        : 'bg-[#EAF1F8] text-[#17365D]'
-                    }`}
-                  >
-                    <Smartphone size={14} /> Seluler (390px)
-                  </button>
-                </div>
-              </div>
-
-              <div
-                className={`mx-auto rounded-3xl border border-slate-200 bg-white p-6 sm:p-10 shadow-inner ${
-                  previewWidth === 'mobile' ? 'max-w-[390px]' : 'max-w-3xl'
-                }`}
-              >
-                <p className="font-mono text-xs text-slate-500">
-                  {draft.category} · {formatIndonesianDate(draft.publishedAt)} · {draft.author}
-                </p>
-                <h1 className="mt-3 font-[var(--font-newsreader)] text-3xl font-bold text-[#17365D] leading-tight">
-                  {draft.title || 'Judul Artikel'}
-                </h1>
-                {draft.excerpt && (
-                  <p className="mt-3 font-[var(--font-newsreader)] text-base text-slate-600">
-                    {draft.excerpt}
-                  </p>
-                )}
-                {draft.featuredImage && (
-                  <img
-                    src={draft.featuredImage}
-                    alt={draft.featuredImageAlt || draft.title}
-                    className="mt-6 w-full rounded-2xl aspect-[16/9] object-cover"
+              <div className="rounded-3xl bg-white p-5 sm:p-7 ixh-shadow-card space-y-4">
+                <h3 className="text-base font-extrabold text-[#17365D]">Metadata SEO &amp; OpenGraph</h3>
+                <div>
+                  <label className="block text-xs font-bold text-[#17365D] mb-1">SEO Title</label>
+                  <input
+                    type="text"
+                    value={draft.seo.seoTitle}
+                    onChange={(e) =>
+                      patchDraft((prev) => ({
+                        ...prev,
+                        seo: { ...prev.seo, seoTitle: e.target.value },
+                      }))
+                    }
+                    placeholder={draft.title}
+                    className="w-full rounded-xl border border-slate-200 px-3.5 min-h-[44px] text-sm"
                   />
-                )}
-                <div className="mt-6 space-y-4 font-[var(--font-newsreader)] text-[#334155]">
-                  {draft.blocks.map((b) => {
-                    if (b.type === 'heading') {
-                      return (
-                        <h2 key={b.id} className="text-xl font-bold text-[#17365D]">
-                          {b.text}
-                        </h2>
-                      );
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#17365D] mb-1">Meta Description</label>
+                  <textarea
+                    rows={2}
+                    value={draft.seo.metaDescription}
+                    onChange={(e) =>
+                      patchDraft((prev) => ({
+                        ...prev,
+                        seo: { ...prev.seo, metaDescription: e.target.value },
+                      }))
                     }
-                    if (b.type === 'list') {
-                      return (
-                        <ul key={b.id} className="list-disc pl-5 space-y-1">
-                          {(b.items ?? []).map((it, i) => (
-                            <li key={i}>{it}</li>
-                          ))}
-                        </ul>
-                      );
+                    placeholder={draft.excerpt}
+                    className="w-full rounded-xl border border-slate-200 p-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#17365D] mb-1">Canonical URL</label>
+                  <input
+                    type="url"
+                    value={draft.seo.canonicalUrl}
+                    onChange={(e) =>
+                      patchDraft((prev) => ({
+                        ...prev,
+                        seo: { ...prev.seo, canonicalUrl: e.target.value },
+                      }))
                     }
-                    if (b.type === 'blockquote') {
-                      return (
-                        <blockquote key={b.id} className="rounded-xl bg-[#EAF1F8] p-4 italic">
-                          {b.text}
-                        </blockquote>
-                      );
+                    className="w-full rounded-xl border border-slate-200 px-3.5 min-h-[44px] text-xs font-mono"
+                  />
+                </div>
+                <label className="inline-flex items-center gap-2.5 text-sm font-semibold text-[#17365D]">
+                  <input
+                    type="checkbox"
+                    checked={draft.seo.noIndex}
+                    onChange={(e) =>
+                      patchDraft((prev) => ({
+                        ...prev,
+                        seo: { ...prev.seo, noIndex: e.target.checked },
+                      }))
                     }
-                    if (b.type === 'image' && b.imageUrl) {
-                      return (
-                        <img
-                          key={b.id}
-                          src={b.imageUrl}
-                          alt={b.imageAlt || ''}
-                          className="w-full rounded-xl"
-                        />
-                      );
-                    }
-                    return <p key={b.id}>{b.text}</p>;
-                  })}
+                    className="w-4 h-4 accent-[#17365D]"
+                  />
+                  <span>Sembunyikan dari mesin pencari (noindex)</span>
+                </label>
+              </div>
+
+              {draft.revisions.length > 0 && (
+                <div className="rounded-3xl bg-white p-5 sm:p-7 ixh-shadow-card space-y-3">
+                  <h3 className="inline-flex items-center gap-2 text-base font-extrabold text-[#17365D]">
+                    <History size={17} className="text-[#245A92]" />
+                    <span>Riwayat Suntingan ({draft.revisions.length})</span>
+                  </h3>
+                  <ul className="divide-y divide-slate-100 text-xs">
+                    {draft.revisions.slice(0, 10).map((rev, idx) => (
+                      <li key={idx} className="py-2.5 flex items-center justify-between gap-3">
+                        <span className="font-semibold text-[#17365D]">{rev.summary}</span>
+                        <span className="text-slate-500 tabular-nums shrink-0">
+                          {rev.editor} · {formatIndonesianShortDateTimeWib(rev.timestamp)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB PRATINJAU */}
+          {activeTab === 'preview' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 border border-slate-200">
+                <span className="text-xs font-bold text-[#17365D]">
+                  Pratinjau langsung menggunakan tampilan artikel publik
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {([
+                    { id: 'desktop', label: 'Desktop', icon: <Monitor size={14} /> },
+                    { id: 'tablet', label: 'Tablet', icon: <Tablet size={14} /> },
+                    { id: 'mobile', label: 'Seluler', icon: <Smartphone size={14} /> },
+                  ] as const).map((vp) => (
+                    <button
+                      key={vp.id}
+                      type="button"
+                      onClick={() => setPreviewViewport(vp.id)}
+                      aria-pressed={previewViewport === vp.id}
+                      className={`min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                        previewViewport === vp.id
+                          ? 'bg-[#17365D] text-[#F5A31A]'
+                          : 'bg-[#EAF1F8] text-[#17365D]'
+                      }`}
+                    >
+                      {vp.icon}
+                      <span>{vp.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-center">
+                <div
+                  className={`w-full rounded-3xl overflow-hidden border border-slate-300 bg-white ixh-shadow-card transition-all ${
+                    previewViewport === 'mobile'
+                      ? 'max-w-[390px]'
+                      : previewViewport === 'tablet'
+                        ? 'max-w-[768px]'
+                        : 'max-w-full'
+                  }`}
+                >
+                  <ArticleDetailPage
+                    slug={draft.slug || 'pratinjau'}
+                    data={previewPayload}
+                    previewArticle={draft}
+                    isPreview
+                  />
                 </div>
               </div>
             </div>
           )}
-        </div>
-
-        {/* Footer Actions */}
-        <div className="border-t border-slate-200 bg-slate-50 px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => handleSave('draft')}
-            disabled={saving}
-            className="inline-flex items-center gap-2 rounded-full border border-[#17365D]/25 bg-white px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#17365D] hover:bg-[#EAF1F8] cursor-pointer"
-          >
-            <Save size={14} /> Simpan Draft
-          </button>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setActivePanel('preview')}
-              className="inline-flex items-center gap-2 rounded-full bg-[#EAF1F8] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#17365D] cursor-pointer"
-            >
-              <Eye size={14} /> Pratinjau
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSave()}
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-full bg-[#17365D] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white hover:bg-[#0F2542] cursor-pointer"
-            >
-              <Save size={14} /> {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
-            </button>
-            {draft.status !== 'published' && (
-              <button
-                type="button"
-                onClick={() => handleSave('published')}
-                disabled={saving}
-                className="inline-flex items-center gap-2 rounded-full bg-[#F5A31A] px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-[#17365D] hover:bg-[#e5940d] cursor-pointer"
-              >
-                <Plus size={14} /> Terbitkan Sekarang
-              </button>
-            )}
-          </div>
         </div>
       </div>
+
+      {/* Modal konfirmasi perubahan belum disimpan (tanpa window.confirm) */}
+      {confirmDiscardOpen && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="Konfirmasi keluar tanpa menyimpan"
+          className="fixed inset-0 z-[80] bg-[#0F2542]/65 flex items-center justify-center p-4"
+        >
+          <div className="max-w-md w-full rounded-3xl bg-white p-6 sm:p-7 ixh-shadow-card space-y-4">
+            <h3 className="text-lg font-extrabold text-[#17365D]">
+              Tutup editor sekarang?
+            </h3>
+            <p className="text-sm text-[#334155] leading-relaxed">
+              Ada perubahan yang belum disimpan ke artikel resmi. Draf otomatis terakhir tetap tersedia saat Anda membuka editor kembali, kecuali Anda menyimpannya sekarang.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDiscardOpen(false)}
+                className="min-h-[44px] px-4 rounded-xl bg-[#EAF1F8] text-[#17365D] text-xs font-bold cursor-pointer"
+              >
+                Lanjut menulis
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDiscardOpen(false);
+                  onClose();
+                }}
+                className="min-h-[44px] px-4 rounded-xl bg-red-600 text-white text-xs font-bold cursor-pointer"
+              >
+                Tutup tanpa menyimpan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

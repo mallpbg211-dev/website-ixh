@@ -124,18 +124,18 @@ export function SiteShell({ data, children }: SiteShellProps) {
         <div
           ref={progressBarRef}
           aria-hidden="true"
-          className="fixed top-0 left-0 right-0 h-[3px] bg-[#F5A31A] origin-left scale-x-0 z-50 pointer-events-none"
+          className="fixed top-0 left-0 right-0 h-[3px] bg-[#F5A31A] origin-left scale-x-0 z-50 pointer-events-none print:hidden"
         />
       )}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-[#F5A31A] focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-[#17365D]"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-[#F5A31A] focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-[#17365D] print:hidden"
       >
         Langsung ke konten utama
       </a>
 
       {/* Utility Top Bar (Desktop 1024px+) */}
-      <div className="hidden lg:block bg-[#17365D] text-white text-xs">
+      <div className="hidden lg:block bg-[#17365D] text-white text-xs print:hidden">
         <div className="max-w-[1280px] mx-auto px-6 lg:px-12 h-11 flex items-center justify-between gap-6">
           <div className="flex items-center gap-3 bg-[#F5A31A] text-[#17365D] h-full px-5 -ml-2 font-bold">
             <span className="whitespace-nowrap">Ikuti Kami:</span>
@@ -190,17 +190,17 @@ export function SiteShell({ data, children }: SiteShellProps) {
 
       {/* Main Sticky Header */}
       <header
-        className={`sticky top-0 z-40 bg-white transition-all duration-200 border-b border-slate-100 ${
-          scrolled ? 'py-2.5 shadow-[0_8px_30px_rgba(23,54,93,0.08)]' : 'py-3.5'
+        className={`sticky top-0 z-40 bg-white transition-all duration-200 border-b border-slate-100 print:hidden ${
+          scrolled ? 'py-2 shadow-[0_8px_30px_rgba(23,54,93,0.08)]' : 'py-3'
         }`}
       >
         <div className="max-w-[1280px] mx-auto px-6 lg:px-12 flex items-center justify-between gap-6">
           <AppLink
             href="/"
             aria-label="Beranda IX-H SMPN 1 Bojongsari"
-            className="shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3978B9] rounded-lg"
+            className="shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#245A92] rounded-lg"
           >
-            <BrandMark variant="light" />
+            <BrandMark variant="light" size="header" />
           </AppLink>
 
           <nav aria-label="Navigasi utama" className="hidden xl:flex items-center gap-6">
@@ -208,7 +208,7 @@ export function SiteShell({ data, children }: SiteShellProps) {
               href="/"
               aria-current={isActive('/') ? 'page' : undefined}
               className={`ixh-nav-link py-1 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                isActive('/') ? 'text-[#9A5500]' : 'text-[#17365D] hover:text-[#245A92]'
+                isActive('/') ? 'text-[#245A92]' : 'text-[#17365D] hover:text-[#245A92]'
               }`}
             >
               Beranda
@@ -217,7 +217,7 @@ export function SiteShell({ data, children }: SiteShellProps) {
               href="/tentang-kami"
               aria-current={isActive('/tentang-kami') ? 'page' : undefined}
               className={`ixh-nav-link py-1 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                isActive('/tentang-kami') ? 'text-[#9A5500]' : 'text-[#17365D] hover:text-[#245A92]'
+                isActive('/tentang-kami') ? 'text-[#245A92]' : 'text-[#17365D] hover:text-[#245A92]'
               }`}
             >
               Tentang Kami
@@ -226,7 +226,7 @@ export function SiteShell({ data, children }: SiteShellProps) {
               href="/anggota"
               aria-current={isActive('/anggota') ? 'page' : undefined}
               className={`ixh-nav-link py-1 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                isActive('/anggota') ? 'text-[#9A5500]' : 'text-[#17365D] hover:text-[#245A92]'
+                isActive('/anggota') ? 'text-[#245A92]' : 'text-[#17365D] hover:text-[#245A92]'
               }`}
             >
               Anggota
@@ -235,7 +235,7 @@ export function SiteShell({ data, children }: SiteShellProps) {
               href="/struktur"
               aria-current={isActive('/struktur') ? 'page' : undefined}
               className={`ixh-nav-link py-1 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                isActive('/struktur') ? 'text-[#9A5500]' : 'text-[#17365D] hover:text-[#245A92]'
+                isActive('/struktur') ? 'text-[#245A92]' : 'text-[#17365D] hover:text-[#245A92]'
               }`}
             >
               Struktur Kelas
@@ -244,7 +244,7 @@ export function SiteShell({ data, children }: SiteShellProps) {
               href="/galeri"
               aria-current={isActive('/galeri') ? 'page' : undefined}
               className={`ixh-nav-link py-1 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                isActive('/galeri') ? 'text-[#9A5500]' : 'text-[#17365D] hover:text-[#245A92]'
+                isActive('/galeri') ? 'text-[#245A92]' : 'text-[#17365D] hover:text-[#245A92]'
               }`}
             >
               Galeri
@@ -258,7 +258,7 @@ export function SiteShell({ data, children }: SiteShellProps) {
                 onClick={() => setNewsDropdownOpen((prev) => !prev)}
                 className={`ixh-nav-link inline-flex items-center gap-1 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer py-1 ${
                   isActive('/berita') || isActive('/agenda')
-                    ? 'is-active text-[#9A5500]'
+                    ? 'is-active text-[#245A92]'
                     : 'text-[#17365D] hover:text-[#245A92]'
                 }`}
               >
@@ -304,7 +304,7 @@ export function SiteShell({ data, children }: SiteShellProps) {
               href="/buku-tamu"
               aria-current={isActive('/buku-tamu') ? 'page' : undefined}
               className={`ixh-nav-link py-1 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                isActive('/buku-tamu') ? 'text-[#9A5500]' : 'text-[#17365D] hover:text-[#245A92]'
+                isActive('/buku-tamu') ? 'text-[#245A92]' : 'text-[#17365D] hover:text-[#245A92]'
               }`}
             >
               Buku Tamu
@@ -398,17 +398,17 @@ export function SiteShell({ data, children }: SiteShellProps) {
             </div>
 
             <div className="mt-8 pt-6 border-t border-slate-100 text-xs text-slate-600 space-y-2.5">
-              <p className="font-bold text-[#17365D] uppercase tracking-wider">Kontak Sekolah &amp; Kelas</p>
+              <p className="font-bold text-[#17365D] tracking-[0.02em]">Kontak sekolah &amp; kelas</p>
               <p className="flex items-start gap-2">
-                <MapPin size={14} className="text-[#9A5500] shrink-0 mt-0.5" aria-hidden="true" />
+                <MapPin size={14} className="text-[#245A92] shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{settings.schoolAddress}</span>
               </p>
               <p className="flex items-center gap-2">
-                <Phone size={14} className="text-[#9A5500] shrink-0" aria-hidden="true" />
+                <Phone size={14} className="text-[#245A92] shrink-0" aria-hidden="true" />
                 <span>{settings.schoolPhone}</span>
               </p>
               <p className="flex items-center gap-2">
-                <Mail size={14} className="text-[#9A5500] shrink-0" aria-hidden="true" />
+                <Mail size={14} className="text-[#245A92] shrink-0" aria-hidden="true" />
                 <span>{settings.classEmail}</span>
               </p>
             </div>
@@ -479,7 +479,7 @@ export function SiteShell({ data, children }: SiteShellProps) {
                           <p className="font-bold text-sm text-[#17365D] truncate">{item.title}</p>
                           <p className="text-xs text-slate-600 truncate mt-0.5">{item.subtitle}</p>
                         </div>
-                        <span className="font-mono text-[11px] font-semibold uppercase text-[#245A92] shrink-0">
+                        <span className="text-xs font-semibold text-[#245A92] tracking-[0.02em] shrink-0">
                           {item.kind}
                         </span>
                       </button>
@@ -496,151 +496,130 @@ export function SiteShell({ data, children }: SiteShellProps) {
         {children}
       </main>
 
-      {/* Dark Multi-Column Footer */}
-      <footer className="bg-[#0F2542] text-white pt-16 pb-8">
+      {/* Compact 3-Column Dark Footer */}
+      <footer className="bg-[#0F2542] text-white pt-10 pb-6 print:hidden">
         <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 pb-12 border-b border-white/10">
-            {/* Column 1: Brand & Socials */}
+          <div
+            className={`grid grid-cols-1 gap-8 pb-8 border-b border-white/10 ${
+              latestTwoArticles.length > 0 ? 'md:grid-cols-3' : 'md:grid-cols-2'
+            }`}
+          >
+            {/* Kolom 1: Logo, tagline, tautan cepat ringkas */}
             <div>
-              <BrandMark variant="dark" />
-              <p className="mt-4 text-sm text-white/80 leading-relaxed">
-                {settings.tagline} Situs resmi kelas {settings.className} {settings.schoolName} ({settings.schoolShortName}) periode {settings.academicPeriod}.
+              <BrandMark variant="dark" size="footer" />
+              <p className="mt-3 text-sm text-white/80 leading-relaxed max-w-sm">
+                {settings.tagline} Kelas {settings.className} {settings.schoolName} ({settings.schoolShortName}) periode {settings.academicPeriod}.
               </p>
-              <div className="mt-5 flex items-center gap-2.5">
-                {settings.instagramUrl && (
-                    <a
-                      href={settings.instagramUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Instagram ${settings.instagramHandle}`}
-                      className="w-11 h-11 rounded-full bg-white/10 hover:bg-[#F5A31A] hover:text-[#17365D] text-white inline-flex items-center justify-center transition-colors"
-                    >
-                      <Instagram size={17} aria-hidden="true" />
-                    </a>
-                  )}
-                  {settings.tiktokUrl && (
-                    <a
-                      href={settings.tiktokUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`TikTok ${settings.tiktokHandle}`}
-                      className="w-11 h-11 rounded-full bg-white/10 hover:bg-[#F5A31A] hover:text-[#17365D] text-white inline-flex items-center justify-center transition-colors"
-                    >
-                      <Music2 size={17} aria-hidden="true" />
-                    </a>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <h2 className="text-base font-bold text-white mb-3">Tautan Cepat</h2>
-                <ul className="text-sm text-white/85">
+              <nav aria-label="Tautan cepat footer" className="mt-4">
+                <ul className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-sm text-white/85 max-w-xs">
                   {[
                     { label: 'Tentang Kami', href: '/tentang-kami' },
                     { label: 'Anggota', href: '/anggota' },
                     { label: 'Struktur Kelas', href: '/struktur' },
                     { label: 'Galeri Foto', href: '/galeri' },
-                    { label: 'Agenda & Acara', href: '/agenda' },
-                    { label: 'Buku Tamu', href: '/buku-tamu' },
+                    { label: 'Berita', href: '/berita' },
+                    { label: 'Agenda', href: '/agenda' },
                   ].map((link) => (
-                    <li key={link.href}>
+                    <li key={`footer-link-${link.href}`}>
                       <AppLink
                         href={link.href}
-                        className="inline-flex items-center gap-2.5 min-h-[44px] py-1 hover:text-[#F5A31A] transition-colors"
+                        className="inline-flex items-center min-h-[40px] py-1 hover:text-[#F5A31A] transition-colors"
                       >
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#F5A31A]" aria-hidden="true" />
-                        <span>{link.label}</span>
+                        {link.label}
+                      </AppLink>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            </div>
+
+            {/* Kolom 2: Berita terbaru (hanya tampil bila sudah ada artikel terbit) */}
+            {latestTwoArticles.length > 0 && (
+              <div>
+                <h2 className="text-base font-bold text-white mb-3">Berita Terbaru</h2>
+                <ul className="space-y-2.5">
+                  {latestTwoArticles.map((art) => (
+                    <li key={art.id}>
+                      <AppLink
+                        href={`/berita/${art.slug}`}
+                        className="group flex flex-col justify-center min-h-[44px] rounded-xl p-2 -m-2 hover:bg-white/5 transition-colors"
+                      >
+                        <p className="text-sm font-semibold text-white group-hover:text-[#F5A31A] transition-colors line-clamp-2">
+                          {art.title}
+                        </p>
+                        <p className="text-xs tabular-nums text-white/75 mt-1">
+                          {formatIndonesianDate(art.publishedAt)}
+                        </p>
                       </AppLink>
                     </li>
                   ))}
                 </ul>
               </div>
+            )}
 
-              <div>
-                <h2 className="text-base font-bold text-white mb-5">Berita Terbaru</h2>
-                {latestTwoArticles.length === 0 ? (
-                  <div className="rounded-2xl bg-white/5 p-4 text-sm text-white/80">
-                    <p>Belum ada artikel berita yang diterbitkan.</p>
-                    <AppLink
-                      href="/berita"
-                      className="inline-flex items-center gap-1.5 mt-1 min-h-[44px] text-xs font-bold uppercase tracking-wider text-[#F5A31A] hover:underline"
-                    >
-                      <span>Lihat Arsip Berita</span>
-                      <ArrowRight size={13} aria-hidden="true" />
-                    </AppLink>
-                  </div>
-                ) : (
-                  <ul className="space-y-2">
-                    {latestTwoArticles.map((art) => (
-                      <li key={art.id}>
-                        <AppLink
-                          href={`/berita/${art.slug}`}
-                          className="group flex flex-col justify-center min-h-[44px] rounded-xl p-2 -m-2 hover:bg-white/5 transition-colors"
-                        >
-                          <p className="text-sm font-semibold text-white group-hover:text-[#F5A31A] transition-colors line-clamp-2">
-                            {art.title}
-                          </p>
-                          <p className="font-mono text-[11px] text-white/75 mt-1">
-                            {formatIndonesianDate(art.publishedAt)}
-                          </p>
-                        </AppLink>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div>
-                <h2 className="text-base font-bold text-white mb-4">Kontak &amp; Buku Tamu</h2>
-                <ul className="space-y-1 text-sm text-white/85">
-                  <li className="flex items-start gap-2.5 py-2">
-                    <MapPin size={16} className="text-[#F5A31A] shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>{settings.schoolName}, {settings.schoolAddress}</span>
-                  </li>
-                  <li className="flex items-center gap-2.5">
-                    <Phone size={16} className="text-[#F5A31A] shrink-0" aria-hidden="true" />
-                    <a
-                      href={`tel:${settings.schoolPhone.replace(/[^+\d]/g, '')}`}
-                      className="inline-flex items-center min-h-[44px] hover:text-[#F5A31A] transition-colors"
-                    >
-                      {settings.schoolPhone}
-                    </a>
-                  </li>
-                  <li className="flex items-center gap-2.5">
-                    <Mail size={16} className="text-[#F5A31A] shrink-0" aria-hidden="true" />
-                    <a href={`mailto:${settings.classEmail}`} className="inline-flex items-center min-h-[44px] hover:text-[#F5A31A] transition-colors break-all">
-                      {settings.classEmail}
-                    </a>
-                  </li>
-                </ul>
-
-                <div className="mt-2">
-                  <AppLink
-                    href="/buku-tamu"
-                    className="inline-flex items-center gap-2 min-h-[44px] py-1 text-xs font-bold uppercase tracking-wider text-[#F5A31A] hover:text-white transition-colors"
-                  >
-                    <span>Tinggalkan pesan di Buku Tamu</span>
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </AppLink>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/75">
-              <p>
-                &copy; {new Date().getFullYear()} Kelas {settings.className} {settings.schoolName} ({settings.schoolShortName}). Seluruh hak cipta dilindungi.
+            {/* Kolom 3: Kontak kelas & Buku Tamu */}
+            <div>
+              <h2 className="text-base font-bold text-white mb-3">Email Kelas &amp; Buku Tamu</h2>
+              <p className="text-sm text-white/80 leading-relaxed">
+                Wali kelas: <span className="text-white font-semibold">{settings.homeroomTeacher}</span>
               </p>
-              <div className="flex items-center gap-3">
-                <a href="/sitemap.xml" className="inline-flex items-center min-h-[44px] px-2 hover:text-[#F5A31A] transition-colors">
-                  Sitemap
-                </a>
-                <AppLink href="/admin" className="inline-flex items-center min-h-[44px] px-2 hover:text-[#F5A31A] transition-colors">
-                  Panel Admin
+              <a
+                href={`mailto:${settings.classEmail}`}
+                className="mt-2 inline-flex items-center gap-2 min-h-[44px] text-sm text-white/90 hover:text-[#F5A31A] transition-colors break-all"
+              >
+                <Mail size={16} className="text-[#F5A31A] shrink-0" aria-hidden="true" />
+                <span>{settings.classEmail}</span>
+              </a>
+              <div className="mt-1">
+                <AppLink
+                  href="/buku-tamu"
+                  className="inline-flex items-center gap-2 min-h-[44px] text-sm font-semibold text-[#F5A31A] hover:text-white transition-colors"
+                >
+                  <span>Tinggalkan pesan di Buku Tamu</span>
+                  <ArrowRight size={14} aria-hidden="true" />
                 </AppLink>
+              </div>
+              {/* Ikon media sosial khusus layar < lg (desktop sudah tersedia di top bar) */}
+              <div className="mt-3 flex items-center gap-2.5 lg:hidden">
+                {settings.instagramUrl && (
+                  <a
+                    href={settings.instagramUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Instagram ${settings.instagramHandle}`}
+                    className="w-11 h-11 rounded-full bg-white/10 hover:bg-[#F5A31A] hover:text-[#17365D] text-white inline-flex items-center justify-center transition-colors"
+                  >
+                    <Instagram size={17} aria-hidden="true" />
+                  </a>
+                )}
+                {settings.tiktokUrl && (
+                  <a
+                    href={settings.tiktokUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`TikTok ${settings.tiktokHandle}`}
+                    className="w-11 h-11 rounded-full bg-white/10 hover:bg-[#F5A31A] hover:text-[#17365D] text-white inline-flex items-center justify-center transition-colors"
+                  >
+                    <Music2 size={17} aria-hidden="true" />
+                  </a>
+                )}
               </div>
             </div>
           </div>
-        </footer>
+
+          <div className="pt-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-white/75">
+            <p>
+              &copy; {new Date().getFullYear()} Kelas {settings.className} {settings.schoolName} ({settings.schoolShortName}). Seluruh hak cipta dilindungi.
+            </p>
+            <a
+              href="/sitemap.xml"
+              className="inline-flex items-center min-h-[44px] px-2 hover:text-[#F5A31A] transition-colors"
+            >
+              Sitemap
+            </a>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getInstagramProfileUrl, type OrgTreeNode } from '../../lib/cmsLogic';
 import type { ClassOfficerRecord, StudentRecord } from '../../lib/types';
-import { EducatorEmblemSvg } from '../home/HabitsAnd5SSection';
+import { PersonAvatar } from '../ui/PersonAvatar';
 
 interface OrgTreeProps {
   roots: OrgTreeNode[];
@@ -99,24 +99,18 @@ function OrgNodeCard({
         visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'
       }`}
     >
-      <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#17365D]/15 bg-[#EAF1F8] shrink-0">
-        {photoUrl ? (
-          <img
-            src={photoUrl}
-            alt={photoAlt}
-            width={128}
-            height={128}
-            loading="lazy"
-            decoding="async"
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <EducatorEmblemSvg role={officer.role} />
-        )}
-      </div>
+      <PersonAvatar
+        name={officer.name}
+        photoUrl={photoUrl || undefined}
+        photoAlt={photoAlt}
+        isHomeroom={officer.isHomeroom}
+        sizeClassName="w-16 h-16"
+        textClassName="text-lg"
+        iconSize={26}
+      />
 
       <span
-        className={`mt-3 inline-block rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider leading-none ${styles.pillBg}`}
+        className={`mt-3 inline-block rounded-full px-3 py-1 text-xs font-semibold tracking-[0.02em] leading-none ${styles.pillBg}`}
       >
         {officer.role}
       </span>
@@ -126,7 +120,7 @@ function OrgNodeCard({
       </span>
 
       {linked && (
-        <span className="mt-1 font-mono text-[11px] font-semibold text-[#245A92] tabular-nums">
+        <span className="mt-1 font-mono text-xs font-semibold text-[#245A92] tabular-nums">
           #{String(linked.number).padStart(2, '0')}
           {igHandle ? ` · ${igHandle}` : ''}
         </span>

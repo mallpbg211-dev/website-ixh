@@ -2,7 +2,7 @@ import React from 'react';
 import { Instagram, RotateCw, ShieldCheck, Target } from 'lucide-react';
 import { getInstagramProfileUrl } from '../../lib/cmsLogic';
 import type { ClassOfficerRecord, SiteSettings, StudentRecord } from '../../lib/types';
-import { EducatorEmblemSvg } from '../home/HabitsAnd5SSection';
+import { PersonAvatar } from './PersonAvatar';
 
 export interface IdentityCardSubject {
   id: string;
@@ -118,37 +118,34 @@ export function IdentityCard({ subject, settings, flipped, onToggleFlip }: Ident
                   className="h-7 w-auto object-contain shrink-0"
                 />
                 <div className="text-right min-w-0">
-                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#F5A31A] truncate">
-                    KARTU IDENTITAS
+                  <p className="font-mono text-xs font-bold uppercase tracking-[0.08em] text-[#F5A31A] truncate">
+                    Kartu identitas
                   </p>
-                  <p className="text-[11px] font-bold text-white/90 truncate">
+                  <p className="text-xs font-semibold text-white/90 truncate">
                     {settings.className} · {settings.schoolShortName}
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Foto atau fallback lambang */}
+            {/* Foto atau fallback avatar */}
             <div className="px-6 pt-5 flex flex-col items-center text-center">
-              <div className="w-32 h-32 rounded-full overflow-hidden border-[3px] border-[#F5A31A] bg-[#EAF1F8] shrink-0">
-                {showPhoto ? (
-                  <img
-                    src={subject.photoUrl}
-                    alt={subject.photoAlt || `${subject.name} - ${subject.role}`}
-                    width={256}
-                    height={256}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <EducatorEmblemSvg role={subject.role} />
-                )}
-              </div>
+              <PersonAvatar
+                name={subject.name}
+                photoUrl={showPhoto ? subject.photoUrl : undefined}
+                photoAlt={subject.photoAlt || `${subject.name} - ${subject.role}`}
+                isHomeroom={subject.isHomeroom}
+                sizeClassName="w-32 h-32"
+                textClassName="text-3xl"
+                iconSize={48}
+                className="border-[3px] border-[#F5A31A]"
+              />
 
               <h2 className="mt-4 font-sans text-xl font-extrabold text-[#17365D] leading-snug line-clamp-2">
                 {subject.name}
               </h2>
 
-              <span className="mt-2.5 inline-block rounded-full bg-[#F5A31A] text-[#17365D] px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider">
+              <span className="mt-2.5 inline-block rounded-full bg-[#F5A31A] text-[#17365D] px-3.5 py-1 text-xs font-semibold tracking-[0.02em]">
                 {subject.role}
               </span>
 
@@ -173,14 +170,14 @@ export function IdentityCard({ subject, settings, flipped, onToggleFlip }: Ident
 
           {/* Footer + tombol balik */}
           <div className="px-5 pb-4 pt-2 border-t border-slate-100 space-y-2.5">
-            <p className="text-center font-mono text-[10px] font-semibold text-[#245A92] tracking-wide truncate">
+            <p className="text-center text-xs font-medium text-[#245A92] truncate">
               {settings.className} · {settings.schoolName} · {settings.academicPeriod}
             </p>
             <button
               type="button"
               onClick={onToggleFlip}
               tabIndex={flipped ? -1 : 0}
-              className="w-full min-h-[44px] rounded-xl bg-[#EAF1F8] hover:bg-[#17365D] text-[#17365D] hover:text-white text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full min-h-[44px] rounded-xl bg-[#EAF1F8] hover:bg-[#17365D] text-[#17365D] hover:text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <RotateCw size={14} aria-hidden="true" />
               <span>Balik kartu</span>
@@ -279,17 +276,17 @@ export function IdentityCard({ subject, settings, flipped, onToggleFlip }: Ident
 
             <div className="space-y-3 pt-3.5 border-t border-white/12 shrink-0">
               <blockquote className="text-center">
-                <p className="font-[var(--font-garamond)] italic text-lg text-[#F5A31A] leading-snug">
+                <p className="font-garamond italic text-lg text-[#F5A31A] leading-snug">
                   &ldquo;{settings.tagline}&rdquo;
                 </p>
-                <p className="mt-0.5 text-[11px] text-white/75">{settings.taglineId}</p>
+                <p className="mt-0.5 text-xs text-white/80">{settings.taglineId}</p>
               </blockquote>
 
               <button
                 type="button"
                 onClick={onToggleFlip}
                 tabIndex={flipped ? 0 : -1}
-                className="w-full min-h-[44px] rounded-xl bg-white/12 hover:bg-[#F5A31A] text-white hover:text-[#17365D] text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full min-h-[44px] rounded-xl bg-white/12 hover:bg-[#F5A31A] text-white hover:text-[#17365D] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <RotateCw size={14} aria-hidden="true" />
                 <span>Balik kartu</span>

@@ -50,11 +50,10 @@ export function assertAdminAuthConfigOnStartup(): void {
   if (result.ok) return;
 
   if (isProd) {
-    console.error('[FATAL] Konfigurasi autentikasi admin production tidak aman:');
+    console.warn('[PERINGATAN PROD] Autentikasi admin dinonaktifkan sampai konfigurasi berikut lengkap dan aman:');
     for (const msg of result.errors) {
-      console.error(`  - ${msg}`);
+      console.warn(`  - ${msg}`);
     }
-    process.exit(1);
   } else {
     console.warn('[PERINGATAN DEV] Kredensial admin masih memakai fallback development:');
     for (const msg of result.errors) {
@@ -76,6 +75,7 @@ function getSessionSecret(): string {
 
 export function getAdminCredentials(): { username: string; password: string } | null {
   if (process.env.NODE_ENV === 'production') {
+    if (!validateProductionAuthConfig(process.env, true).ok) return null;
     const username = (process.env.ADMIN_USERNAME ?? '').trim();
     const password = process.env.ADMIN_PASSWORD ?? '';
     if (!username || !password) return null;
@@ -128,6 +128,9 @@ export function createSessionToken(username: string): { token: string; csrf: str
 
 export function verifySessionToken(token: string | undefined): SessionPayload | null {
   if (!token || !token.includes('.')) return null;
+  if (process.env.NODE_ENV === 'production' && !validateProductionAuthConfig(process.env, true).ok) {
+    return null;
+  }
   const [encoded, sig] = token.split('.');
   if (!encoded || !sig) return null;
   const expectedSig = crypto
@@ -341,3 +344,66 @@ export function validateUploadedImageBuffer(
     error: 'Format gambar tidak didukung atau tidak cocok. Hanya JPG, PNG, dan WebP yang diizinkan.',
   };
 }
+
+const ALLOWED_DOC_EXTS = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx']);
+const DOC_EXT_TO_MIME: Record<string, string> = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
+
+export function validateUploadedDocumentBuffer(
+  buffer: Buffer,
+  filename: string,
+): { valid: true; ext: string; mime: string } | { valid: false; error: string } {
+  const MAX_BYTES = 10 * 1024 * 1024;
+  if (buffer.length === 0 || buffer.length > MAX_BYTES) {
+    return { valid: false, error: 'Ukuran berkas lampiran harus antara 1 byte dan 10 MB.' };
+  }
+
+  const extMatch = /\.([a-zA-Z0-9]+)$/.exec(filename.trim());
+  const ext = extMatch ? extMatch[1].toLowerCase() : '';
+  if (!ALLOWED_DOC_EXTS.has(ext)) {
+    return {
+      valid: false,
+      error: 'Jenis berkas tidak didukung. Hanya PDF, DOC, DOCX, XLS, XLSX, PPT, dan PPTX yang diizinkan.',
+    };
+  }
+
+  // PDF: %PDF-
+  const isPdf = buffer.length >= 5 && buffer.toString('ascii', 0, 5) === '%PDF-';
+  // OOXML (docx/xlsx/pptx): PK\x03\x04
+  const isZip =
+    buffer.length >= 4 &&
+    buffer[0] === 0x50 &&
+    buffer[1] === 0x4b &&
+    buffer[2] === 0x03 &&
+    buffer[3] === 0x04;
+  // Legacy OLE Office (doc/xls/ppt): D0 CF 11 E0 A1 B1 1A E1
+  const isOle =
+    buffer.length >= 8 &&
+    buffer[0] === 0xd0 &&
+    buffer[1] === 0xcf &&
+    buffer[2] === 0x11 &&
+    buffer[3] === 0xe0;
+
+  if (ext === 'pdf' && isPdf) {
+    return { valid: true, ext: 'pdf', mime: DOC_EXT_TO_MIME.pdf };
+  }
+  if ((ext === 'docx' || ext === 'xlsx' || ext === 'pptx') && isZip) {
+    return { valid: true, ext, mime: DOC_EXT_TO_MIME[ext] };
+  }
+  if ((ext === 'doc' || ext === 'xls' || ext === 'ppt') && isOle) {
+    return { valid: true, ext, mime: DOC_EXT_TO_MIME[ext] };
+  }
+
+  return {
+    valid: false,
+    error: 'Isi berkas tidak cocok dengan ekstensi dokumen yang dipilih.',
+  };
+}
+

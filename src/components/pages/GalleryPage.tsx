@@ -79,7 +79,7 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
         title="Galeri Foto IX-H"
         subtitle="Dokumentasi kegiatan belajar, acara sekolah, dan momen kebersamaan kelas IX-H."
         breadcrumbs={[{ label: 'Galeri' }]}
-        backgroundImage={settings.heroSlides[0]?.imageUrl}
+        backgroundImage={settings.pageBanners?.gallery || settings.heroSlides[0]?.imageUrl}
       />
 
       <section className="py-16 lg:py-20 ixh-night">
@@ -103,35 +103,36 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
             </div>
           ) : (
             <>
-              {/* Marquee Vertikal di bagian atas halaman galeri */}
-              <div>
-                <div className="mb-8">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-[#F5A31A] mb-2.5">
-                    <Images size={15} aria-hidden="true" />
-                    <span>SOROTAN MOMEN</span>
+              {/* Marquee Vertikal hanya tampil bila terdapat >= 6 foto unik agar tidak menduplikasi arsip */}
+              {gallery.length >= 6 && (
+                <div>
+                  <div className="mb-8">
+                    <p className="text-xs font-bold uppercase tracking-[0.08em] text-[#F5A31A] mb-2">
+                      Sorotan momen
+                    </p>
+                    <h2 className="ixh-night-heading text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                      Kilas Dokumentasi <span className="text-[#F5A31A]">IX-H</span>
+                    </h2>
                   </div>
-                  <h2 className="ixh-night-heading text-2xl sm:text-3xl font-extrabold uppercase tracking-wider text-white">
-                    Kilas Dokumentasi <span className="text-[#F5A31A]">IX-H</span>
-                  </h2>
+
+                  <GalleryMarquee
+                    items={gallery}
+                    onSelect={(originalIdx) => {
+                      setLightboxSource('marquee');
+                      setLightboxIdx(originalIdx);
+                    }}
+                  />
                 </div>
+              )}
 
-                <GalleryMarquee
-                  items={gallery}
-                  onSelect={(originalIdx) => {
-                    setLightboxSource('marquee');
-                    setLightboxIdx(originalIdx);
-                  }}
-                />
-              </div>
-
-              {/* Grid 2 baris berhalaman + filter kategori di bawah marquee */}
+              {/* Grid 2 baris berhalaman + filter kategori */}
               <div>
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
                   <div>
-                    <h2 className="ixh-night-heading text-2xl sm:text-3xl font-extrabold uppercase tracking-wider text-white">
+                    <h2 className="ixh-night-heading text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
                       Arsip <span className="text-[#F5A31A]">Foto Kelas</span>
                     </h2>
-                    <p className="mt-3 text-xs font-mono text-white/70">
+                    <p className="mt-2.5 text-xs tabular-nums text-white/75">
                       Menampilkan {pagedItems.length} dari {filtered.length} foto
                     </p>
                   </div>
@@ -143,7 +144,7 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
                         type="button"
                         onClick={() => handleSelectCategory(cat)}
                         aria-pressed={selectedCategory === cat}
-                        className={`px-4 min-h-[44px] rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                        className={`px-4 min-h-[44px] rounded-xl text-xs font-semibold tracking-[0.02em] transition-colors cursor-pointer ${
                           selectedCategory === cat
                             ? 'bg-[#F5A31A] text-[#17365D]'
                             : 'bg-white/8 text-white border border-white/12 hover:bg-white/16'
@@ -172,7 +173,7 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
                       >
                         <div className="relative aspect-[4/3] overflow-hidden">
                           <img
-                            src={item.imageUrl}
+                            src={item.thumbUrl || item.imageUrl}
                             alt={item.imageAlt}
                             width={1200}
                             height={900}
@@ -182,7 +183,7 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
                             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                           />
                           {item.category && (
-                            <span className="hidden sm:inline-block absolute top-4 right-4 rounded-full bg-[#0F2542]/90 border border-white/15 text-white px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider">
+                            <span className="hidden sm:inline-block absolute top-4 right-4 rounded-full bg-[#0F2542]/90 border border-white/15 text-white px-3.5 py-1 text-xs font-semibold tracking-[0.02em]">
                               {item.category}
                             </span>
                           )}
@@ -200,12 +201,12 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
                               </h3>
                             )}
                             {item.caption && (
-                              <p className={`${item.title ? 'mt-1.5' : ''} text-xs sm:text-sm text-white/75 line-clamp-2`}>
+                              <p className={`${item.title ? 'mt-1.5' : ''} text-sm text-white/80 line-clamp-2`}>
                                 {item.caption}
                               </p>
                             )}
                             {item.dateTaken && (
-                              <p className="mt-2 font-mono text-[11px] text-[#F5A31A]">
+                              <p className="mt-2 text-xs tabular-nums text-[#F5A31A]">
                                 {formatIndonesianDate(item.dateTaken)}
                               </p>
                             )}
@@ -225,10 +226,10 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
                       type="button"
                       disabled={currentPage <= 1}
                       onClick={() => setPage(currentPage - 1)}
-                      className="min-h-[44px] min-w-[44px] px-4 rounded-xl border border-white/15 bg-white/8 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/16 disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[44px] min-w-[44px] px-4 rounded-xl border border-white/15 bg-white/8 text-xs font-semibold text-white hover:bg-white/16 disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <ChevronLeft size={15} aria-hidden="true" />
-                      <span>Prev</span>
+                      <span>Sebelumnya</span>
                     </button>
 
                     {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => {
@@ -239,7 +240,7 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
                           type="button"
                           onClick={() => setPage(pageNum)}
                           aria-current={active ? 'page' : undefined}
-                          className={`min-h-[44px] min-w-[44px] px-3.5 rounded-xl text-xs font-mono font-bold transition-colors cursor-pointer ${
+                          className={`min-h-[44px] min-w-[44px] px-3.5 rounded-xl text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer ${
                             active
                               ? 'bg-[#F5A31A] text-[#17365D]'
                               : 'border border-white/15 bg-white/8 text-white hover:bg-white/16'
@@ -254,9 +255,9 @@ export function GalleryPage({ data }: { data: PublicSitePayload }) {
                       type="button"
                       disabled={currentPage >= totalPages}
                       onClick={() => setPage(currentPage + 1)}
-                      className="min-h-[44px] min-w-[44px] px-4 rounded-xl border border-white/15 bg-white/8 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/16 disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[44px] min-w-[44px] px-4 rounded-xl border border-white/15 bg-white/8 text-xs font-semibold text-white hover:bg-white/16 disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <span>Next</span>
+                      <span>Berikutnya</span>
                       <ChevronRight size={15} aria-hidden="true" />
                     </button>
                   </nav>

@@ -1,0 +1,413 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {
+  ConflictError,
+  createContentStore,
+  parseBackupRetentionDays,
+  shouldBackupIncludeMedia,
+} from '../../server/contentStore';
+import {
+  MAX_BULK_STUDENT_FILES,
+  partitionBulkStudentFiles,
+  reassignQueueItemTarget,
+} from './studentBulkUpload';
+
+function withTempStore(
+  options: { retentionDays?: number; includeMedia?: boolean } = {},
+  fn: (ctx: {
+    rootDir: string;
+    contentRoot: string;
+    uploadRoot: string;
+    backupRoot: string;
+    store: ReturnType<typeof createContentStore>;
+  }) => void,
+) {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixh-store-test-'));
+  const contentRoot = path.join(rootDir, 'content');
+  const uploadRoot = path.join(rootDir, 'uploads');
+  const backupRoot = path.join(contentRoot, '.backup');
+  const store = createContentStore({
+    contentRoot,
+    uploadRoot,
+    backupRoot,
+    retentionDays: options.retentionDays ?? 14,
+    includeMedia: options.includeMedia ?? true,
+    env: { NODE_ENV: 'development', SEED_DEMO_CONTENT: 'false' },
+  });
+  try {
+    fn({ rootDir, contentRoot, uploadRoot, backupRoot, store });
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+}
+
+test('konsistensi package manager: package-lock.json tersedia, bun.lock dihapus, dan public/ bersih dari .md', () => {
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), 'package-lock.json')), true);
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), 'bun.lock')), false);
+
+  const publicDir = path.resolve(process.cwd(), 'public');
+  const mdFiles: string[] = [];
+  const walk = (dir: string) => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.toLowerCase().endsWith('.md')) mdFiles.push(full);
+    }
+  };
+  walk(publicDir);
+  assert.deepEqual(mdFiles, []);
+});
+
+test('parseBackupRetentionDays dan shouldBackupIncludeMedia membaca env dengan batas aman', () => {
+  assert.equal(parseBackupRetentionDays({}), 14);
+  assert.equal(parseBackupRetentionDays({ BACKUP_RETENTION_DAYS: '0' }), 14);
+  assert.equal(parseBackupRetentionDays({ BACKUP_RETENTION_DAYS: '30.8' }), 30);
+  assert.equal(parseBackupRetentionDays({ BACKUP_RETENTION_DAYS: '9999' }), 365);
+
+  assert.equal(shouldBackupIncludeMedia({}), true);
+  assert.equal(shouldBackupIncludeMedia({ BACKUP_INCLUDE_MEDIA: 'false' }), false);
+  assert.equal(shouldBackupIncludeMedia({ BACKUP_INCLUDE_MEDIA: 'true' }), true);
+});
+
+test('backup snapshot menyimpan JSON + media, mencatat log, dan memangkas retensi lama', () => {
+  withTempStore({ retentionDays: 2, includeMedia: true }, ({ uploadRoot, backupRoot, store }) => {
+    store.init();
+    fs.mkdirSync(uploadRoot, { recursive: true });
+    fs.writeFileSync(path.join(uploadRoot, 'foto-siswa-01.webp'), Buffer.from('FAKE_WEBP_BYTES'));
+
+    const settings = store.getSettings();
+    settings.homeroomTeacher = 'Ibu Nunung Test';
+    store.saveSettings(settings);
+
+    store.createBackupSnapshot({ dateKey: '2099-01-01', scope: 'manual' });
+    store.createBackupSnapshot({ dateKey: '2099-01-02', scope: 'manual' });
+    const latestRun = store.createBackupSnapshot({ dateKey: '2099-01-03', scope: 'manual' });
+
+    assert.equal(latestRun.status, 'ok');
+    assert.ok(latestRun.jsonFiles >= 7);
+    assert.equal(latestRun.mediaFiles, 1);
+    assert.ok(latestRun.mediaBytes > 0);
+
+    const status = store.getBackupStatus();
+    assert.equal(status.retentionDays, 2);
+    assert.equal(status.includeMedia, true);
+    assert.equal(status.latestRun?.dateKey, '2099-01-03');
+    assert.deepEqual(status.availableDates, ['2099-01-03', '2099-01-02']);
+    // Snapshot terlama harus terpangkas saat retensi = 2
+    assert.equal(fs.existsSync(path.join(backupRoot, 'content', '2099-01-01')), false);
+    assert.equal(fs.existsSync(path.join(backupRoot, 'media', '2099-01-01')), false);
+    assert.equal(fs.existsSync(path.join(backupRoot, 'content', '2099-01-02')), true);
+    assert.equal(fs.existsSync(path.join(backupRoot, 'content', '2099-01-03')), true);
+    assert.equal(
+      fs.existsSync(path.join(backupRoot, 'media', '2099-01-03', 'foto-siswa-01.webp')),
+      true,
+    );
+  });
+});
+
+test('staging gagal berstatus failed, tidak menimpa snapshot valid sebelumnya, dan bersih dari folder sementara', () => {
+  withTempStore({ retentionDays: 7, includeMedia: true }, ({ uploadRoot, backupRoot, store }) => {
+    store.init();
+    fs.writeFileSync(path.join(uploadRoot, 'awal.webp'), Buffer.from('VALID_INITIAL_MEDIA'));
+
+    const settings = store.getSettings();
+    settings.classEmail = 'awal@ixh-hub.my.id';
+    store.saveSettings(settings);
+
+    const first = store.createBackupSnapshot({ dateKey: '2026-12-12', scope: 'manual' });
+    assert.equal(first.status, 'ok');
+    assert.equal(first.mediaIncluded, true);
+
+    // Ubah data aktif lalu simulasikan kegagalan sebelum promosi staging konten
+    settings.classEmail = 'baru@ixh-hub.my.id';
+    store.saveSettings(settings);
+    const failedRun = store.createBackupSnapshot({
+      dateKey: '2026-12-12',
+      scope: 'manual',
+      beforePromoteContent: () => {
+        throw new Error('Simulasi disk penuh saat staging');
+      },
+    });
+
+    assert.equal(failedRun.status, 'failed');
+    assert.match(failedRun.error ?? '', /Simulasi disk penuh/);
+
+    // Snapshot JSON & media sebelumnya pada tanggal yang sama tetap utuh & tidak rusak
+    const preservedSettings = JSON.parse(
+      fs.readFileSync(path.join(backupRoot, 'content', '2026-12-12', 'site', 'settings.json'), 'utf8'),
+    );
+    assert.equal(preservedSettings.classEmail, 'awal@ixh-hub.my.id');
+    assert.equal(
+      fs.readFileSync(path.join(backupRoot, 'media', '2026-12-12', 'awal.webp'), 'utf8'),
+      'VALID_INITIAL_MEDIA',
+    );
+
+    // Simulasikan kegagalan pada staging media — snapshot konten juga tidak dipromosikan (all-or-nothing)
+    settings.classEmail = 'gagal-media@ixh-hub.my.id';
+    store.saveSettings(settings);
+    const failedMediaRun = store.createBackupSnapshot({
+      dateKey: '2026-12-12',
+      scope: 'manual',
+      beforePromoteMedia: () => {
+        throw new Error('Simulasi I/O media gagal');
+      },
+    });
+    assert.equal(failedMediaRun.status, 'failed');
+    const stillPreserved = JSON.parse(
+      fs.readFileSync(path.join(backupRoot, 'content', '2026-12-12', 'site', 'settings.json'), 'utf8'),
+    );
+    assert.equal(stillPreserved.classEmail, 'awal@ixh-hub.my.id');
+
+    // Tidak ada direktori .staging-* yang tertinggal
+    const leftoverStaging = fs
+      .readdirSync(path.join(backupRoot, 'content'))
+      .filter((n) => n.startsWith('.staging-'));
+    assert.deepEqual(leftoverStaging, []);
+  });
+});
+
+test('BACKUP_INCLUDE_MEDIA=false mencatat mediaIncluded=false dan membersihkan folder media kontradiktif', () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixh-nomedia-test-'));
+  try {
+    const contentRoot = path.join(rootDir, 'content');
+    const uploadRoot = path.join(rootDir, 'uploads');
+    const backupRoot = path.join(contentRoot, '.backup');
+
+    const withMediaStore = createContentStore({
+      contentRoot,
+      uploadRoot,
+      backupRoot,
+      retentionDays: 7,
+      includeMedia: true,
+      env: { NODE_ENV: 'development', SEED_DEMO_CONTENT: 'false' },
+    });
+    withMediaStore.init();
+    fs.writeFileSync(path.join(uploadRoot, 'foto.webp'), Buffer.from('IMAGE_BYTES'));
+    const runWithMedia = withMediaStore.createBackupSnapshot({ dateKey: '2026-12-10', scope: 'manual' });
+    assert.equal(runWithMedia.status, 'ok');
+    assert.equal(runWithMedia.mediaIncluded, true);
+    assert.equal(fs.existsSync(path.join(backupRoot, 'media', '2026-12-10', 'foto.webp')), true);
+
+    // Jalankan snapshot di tanggal yang sama dengan media dinonaktifkan
+    const noMediaStore = createContentStore({
+      contentRoot,
+      uploadRoot,
+      backupRoot,
+      retentionDays: 7,
+      includeMedia: false,
+      env: { NODE_ENV: 'development', SEED_DEMO_CONTENT: 'false' },
+    });
+    noMediaStore.init();
+    const runNoMedia = noMediaStore.createBackupSnapshot({ dateKey: '2026-12-10', scope: 'manual' });
+    assert.equal(runNoMedia.status, 'ok');
+    assert.equal(runNoMedia.mediaIncluded, false);
+    assert.equal(runNoMedia.mediaFiles, 0);
+    assert.equal(fs.existsSync(path.join(backupRoot, 'media', '2026-12-10')), false);
+
+    const status = noMediaStore.getBackupStatus();
+    assert.equal(status.includeMedia, false);
+    assert.equal(status.mediaDates.includes('2026-12-10'), false);
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('restoreBackupSnapshot memulihkan JSON + media, membersihkan file terkelola usang, dan menjaga drafts.json', () => {
+  withTempStore({ retentionDays: 7, includeMedia: true }, ({ contentRoot, uploadRoot, backupRoot, store }) => {
+    store.init();
+    fs.writeFileSync(path.join(uploadRoot, 'galeri-1.webp'), Buffer.from('ORIGINAL_IMAGE_DATA'));
+
+    const settings = store.getSettings();
+    settings.tagline = 'Tagline Cadangan Asli';
+    store.saveSettings(settings);
+
+    store.createBackupSnapshot({ dateKey: '2026-12-11', scope: 'manual' });
+
+    // Buat perubahan aktif setelah snapshot: ubah tagline, tambah media baru, tambah file JSON terkelola usang & file runtime drafts.json
+    settings.tagline = 'Tagline Setelah Perubahan';
+    store.saveSettings(settings);
+    fs.rmSync(path.join(uploadRoot, 'galeri-1.webp'));
+    fs.writeFileSync(path.join(uploadRoot, 'upload-setelah-snapshot.webp'), Buffer.from('NEW_MEDIA'));
+    fs.writeFileSync(path.join(contentRoot, 'articles', 'extra-stale.json'), '[{"id":"stale"}]', 'utf8');
+    fs.writeFileSync(path.join(contentRoot, 'articles', 'drafts.json'), '{"drafts":[]}', 'utf8');
+
+    // Tolak format tanggal / path traversal
+    assert.throws(() => store.restoreBackupSnapshot('../2026-12-11'), /YYYY-MM-DD/);
+
+    // Pulihkan dari snapshot valid
+    const result = store.restoreBackupSnapshot('2026-12-11');
+    assert.equal(result.dateKey, '2026-12-11');
+    assert.ok(result.restoredJsonFiles >= 7);
+    assert.equal(result.restoredMediaFiles, 1);
+    assert.equal(result.removedStaleFiles, 1);
+    assert.equal(store.getSettings().tagline, 'Tagline Cadangan Asli');
+    assert.equal(fs.readFileSync(path.join(uploadRoot, 'galeri-1.webp'), 'utf8'), 'ORIGINAL_IMAGE_DATA');
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'upload-setelah-snapshot.webp')), false);
+    assert.equal(fs.existsSync(path.join(contentRoot, 'articles', 'extra-stale.json')), false);
+    // File runtime drafts.json & .backup/ wajib tetap dipertahankan
+    assert.equal(fs.readFileSync(path.join(contentRoot, 'articles', 'drafts.json'), 'utf8'), '{"drafts":[]}');
+    assert.equal(fs.existsSync(path.join(backupRoot, 'content', '2026-12-11')), true);
+  });
+});
+
+test('restoreBackupSnapshot melakukan rollback penuh bila gagal di tengah proses serta menolak JSON/media rusak & symlink', () => {
+  withTempStore({ retentionDays: 7, includeMedia: true }, ({ uploadRoot, backupRoot, store }) => {
+    store.init();
+    fs.writeFileSync(path.join(uploadRoot, 'foto-snap.webp'), Buffer.from('SNAP_MEDIA_V1'));
+    const s = store.getSettings();
+    s.tagline = 'Snapshot V1';
+    store.saveSettings(s);
+    store.createBackupSnapshot({ dateKey: '2026-12-09', scope: 'manual' });
+
+    // Ubah kondisi aktif menjadi V2
+    s.tagline = 'Live Data V2 Aman';
+    store.saveSettings(s);
+    fs.rmSync(path.join(uploadRoot, 'foto-snap.webp'));
+    fs.writeFileSync(path.join(uploadRoot, 'foto-live.webp'), Buffer.from('LIVE_MEDIA_V2'));
+
+    // 1) Simulasikan kegagalan setelah commit konten & media -> wajib rollback keduanya ke Live V2!
+    assert.throws(() =>
+      store.restoreBackupSnapshot('2026-12-09', {
+        afterMediaCommit: () => {
+          throw new Error('Simulasi crash saat commit media');
+        },
+      }),
+    );
+    assert.equal(store.getSettings().tagline, 'Live Data V2 Aman');
+    assert.equal(fs.readFileSync(path.join(uploadRoot, 'foto-live.webp'), 'utf8'), 'LIVE_MEDIA_V2');
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'foto-snap.webp')), false);
+    assert.deepEqual(
+      fs.readdirSync(backupRoot).filter((n) => n.startsWith('.restore-tx-')),
+      [],
+    );
+
+    // 2) Simulasikan file media hilang ketika manifest mengklaim mediaFiles = 1
+    fs.rmSync(path.join(backupRoot, 'media', '2026-12-09', 'foto-snap.webp'));
+    assert.throws(() => store.restoreBackupSnapshot('2026-12-09'), /tidak cocok dengan manifest/);
+    assert.equal(store.getSettings().tagline, 'Live Data V2 Aman');
+
+    // Pulihkan file media untuk uji selanjutnya
+    fs.writeFileSync(path.join(backupRoot, 'media', '2026-12-09', 'foto-snap.webp'), Buffer.from('SNAP_MEDIA_V1'));
+
+    // 3) Symlink di snapshot harus ditolak
+    const symlinkTarget = path.join(backupRoot, 'backup-log.json');
+    const dangerousLink = path.join(backupRoot, 'media', '2026-12-09', 'evil-link.webp');
+    try {
+      fs.symlinkSync(symlinkTarget, dangerousLink);
+      assert.throws(() => store.restoreBackupSnapshot('2026-12-09'), /Tautan simbolik/);
+    } finally {
+      if (fs.existsSync(dangerousLink)) fs.unlinkSync(dangerousLink);
+    }
+
+    // 4) JSON di snapshot rusak -> data aktif tetap utuh
+    fs.writeFileSync(
+      path.join(backupRoot, 'content', '2026-12-09', 'site', 'settings.json'),
+      '{corrupt-json',
+      'utf8',
+    );
+    assert.throws(() => store.restoreBackupSnapshot('2026-12-09'));
+    assert.equal(store.getSettings().tagline, 'Live Data V2 Aman');
+  });
+});
+
+test('patchStudent memperbarui satu siswa dan menolak penyimpanan bila expectedUpdatedAt usang (409)', () => {
+  withTempStore({}, ({ store }) => {
+    store.init();
+    const initialList = store.getStudents();
+    const initialUpdatedAt = store.getStudentsUpdatedAt();
+
+    const patched = store.patchStudent(
+      'student-01',
+      (cur) => ({ ...cur, name: 'Ahmad Fauzan', published: true }),
+      initialUpdatedAt,
+    );
+    assert.equal(patched.student.name, 'Ahmad Fauzan');
+    assert.equal(patched.students[0].name, 'Ahmad Fauzan');
+    assert.ok(patched.updatedAt.length > 0);
+
+    // Permintaan lain dengan expectedUpdatedAt lama harus gagal dengan ConflictError
+    assert.throws(
+      () =>
+        store.patchStudent(
+          'student-02',
+          (cur) => ({ ...cur, name: 'Bima Sakti' }),
+          initialUpdatedAt,
+        ),
+      (err) => err instanceof ConflictError && err.currentData !== undefined,
+    );
+
+    // saveStudents penuh dengan expectedUpdatedAt lama juga melempar ConflictError
+    assert.throws(
+      () => store.saveStudents(initialList, initialUpdatedAt),
+      (err) => err instanceof ConflictError,
+    );
+  });
+});
+
+test('partitionBulkStudentFiles melaporkan penolakan secara eksplisit dan reassignQueueItemTarget mencegah duplikasi target', () => {
+  const validSmall = (name: string) => ({ name, type: 'image/jpeg', size: 120 * 1024 });
+
+  const mixed = [
+    validSmall('01.jpg'),
+    { name: 'vector.svg', type: 'image/svg+xml', size: 1200 },
+    { name: 'dokumen.pdf', type: 'application/pdf', size: 5000 },
+    { name: 'kosong.png', type: 'image/png', size: 0 },
+    { name: 'raksasa.jpg', type: 'image/jpeg', size: 20 * 1024 * 1024 },
+  ];
+
+  const firstPass = partitionBulkStudentFiles(mixed);
+  assert.equal(firstPass.accepted.length, 1);
+  assert.equal(firstPass.accepted[0].name, '01.jpg');
+  assert.equal(firstPass.rejected.length, 4);
+  assert.match(firstPass.rejected[0].reason, /Format tidak didukung/);
+  assert.match(firstPass.rejected[2].reason, /kosong/);
+  assert.match(firstPass.rejected[3].reason, /batas/);
+
+  // Kelebihan > 32 berkas tidak dibuang diam-diam melainkan dilaporkan di rejected
+  const thirtyFive = Array.from({ length: 35 }, (_, i) =>
+    validSmall(`${String(i + 1).padStart(2, '0')}.webp`),
+  );
+  const overflowPass = partitionBulkStudentFiles(thirtyFive);
+  assert.equal(overflowPass.accepted.length, MAX_BULK_STUDENT_FILES);
+  assert.equal(overflowPass.rejected.length, 3);
+  assert.match(overflowPass.rejected[0].reason, /Melebihi batas 32/);
+
+  // Cegah duplikasi target antar item antrean
+  const students = [
+    { number: 1, name: 'Ahmad Fauzan' },
+    { number: 2, name: 'Aisyah Putri' },
+    { number: 3, name: 'Bagas Pratama' },
+  ];
+  const queue = [
+    {
+      id: 'q1',
+      file: { name: '01_ahmad.jpg' },
+      targetIndex: 0,
+      matchReason: 'number' as const,
+    },
+    {
+      id: 'q2',
+      file: { name: 'IMG_002.jpg' },
+      targetIndex: 1,
+      matchReason: 'empty-slot' as const,
+    },
+  ];
+
+  const blocked = reassignQueueItemTarget(queue, 'q2', 0, students);
+  assert.equal(blocked.ok, false);
+  if (!blocked.ok) {
+    assert.match(blocked.error, /01_ahmad\.jpg/);
+    assert.match(blocked.error, /Ahmad Fauzan/);
+  }
+
+  const allowed = reassignQueueItemTarget(queue, 'q2', 2, students);
+  assert.equal(allowed.ok, true);
+  if (allowed.ok) {
+    assert.equal(allowed.items[1].targetIndex, 2);
+    assert.equal(allowed.items[1].matchReason, 'manual');
+  }
+});

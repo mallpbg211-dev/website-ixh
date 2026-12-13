@@ -2,9 +2,7 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import {
   ArrowRight,
   Award,
-  BookOpen,
   Calendar,
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -13,7 +11,6 @@ import {
   Images,
   Mail,
   MapPin,
-  MessageSquareQuote,
   Newspaper,
   Phone,
   Quote,
@@ -22,7 +19,12 @@ import {
   Users,
 } from 'lucide-react';
 import {
-  formatIndonesianDate,
+  computeReadingMinutes,
+  countDocWords,
+  formatIndonesianShortDateTimeWib,
+  getArticleTipTapDoc,
+} from '../../lib/articleDoc';
+import {
   formatShortBadgeDate,
   getPublishedCategories,
 } from '../../lib/cmsLogic';
@@ -41,12 +43,11 @@ import { GuestbookFormCard } from '../forms/GuestbookFormCard';
 import { GalleryLightbox } from '../media/GalleryLightbox';
 import { GalleryMarquee } from '../media/GalleryMarquee';
 import { MottoSwap } from '../ui/MottoSwap';
+import { PersonAvatar } from '../ui/PersonAvatar';
 import { CountUpNumber, EyebrowHeading, PillButton } from '../ui/ReferencePrimitives';
 import { Reveal } from '../ui/Reveal';
-import {
-  EducatorEmblemSvg,
-  HabitsAnd5SSection,
-} from './HabitsAnd5SSection';
+import { SpotlightCard } from '../ui/SpotlightCard';
+import { HabitsAnd5SSection } from './HabitsAnd5SSection';
 
 const LazyIxhMonument3D = lazy(() => import('../three/IxhMonument3D'));
 
@@ -54,10 +55,9 @@ function MonumentSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="w-full h-[500px] sm:h-[580px] rounded-[32px] bg-[#0C1E38] border border-[#17365D]/15 ixh-shadow-card flex flex-col justify-between p-6"
+      className="w-full h-[420px] sm:h-[510px] rounded-[32px] bg-[#0C1E38] border border-[#17365D]/15 ixh-shadow-card flex flex-col justify-end p-5"
     >
-      <div className="w-64 h-16 rounded-2xl bg-white/10 ixh-skeleton-pulse" />
-      <div className="w-full max-w-3xl mx-auto h-16 rounded-2xl bg-white/10 ixh-skeleton-pulse" />
+      <div className="w-full h-14 rounded-2xl bg-white/10 ixh-skeleton-pulse" />
     </div>
   );
 }
@@ -290,12 +290,11 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
 
         <div className="relative z-10 max-w-[1280px] w-full mx-auto px-6 lg:px-12">
           <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold uppercase tracking-[0.18em] text-[#F5A31A] mb-4">
-              <BookOpen size={15} aria-hidden="true" />
-              <span>{settings.heroEyebrow}</span>
+            <span className="inline-block text-xs sm:text-sm font-bold uppercase tracking-[0.08em] text-[#F5A31A] mb-3.5">
+              {settings.heroEyebrow}
             </span>
 
-            <h1 className="text-[2rem] sm:text-[2.85rem] lg:text-[3.75rem] font-extrabold text-white leading-[1.1] tracking-tight">
+            <h1 className="text-[clamp(2.4rem,5.8vw,4.5rem)] font-extrabold text-white leading-[1.08] tracking-tight">
               <MottoSwap
                 line1={settings.heroTitleLine1}
                 line2={settings.heroTitleLine2}
@@ -306,7 +305,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
               />
             </h1>
 
-            <p className="mt-5 text-base sm:text-lg text-white/90 leading-relaxed max-w-xl">
+            <p className="mt-4 text-base sm:text-lg text-white/92 leading-relaxed max-w-xl">
               {settings.heroIntro}
             </p>
 
@@ -350,32 +349,37 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
 
       {/* Feature cards */}
       <section aria-label="Navigasi cepat fitur kelas" className="relative z-20 -mt-12 sm:-mt-20 lg:-mt-24 pb-10 lg:pb-14 bg-white">
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
             {featureCards.map((card, idx) => (
               <Reveal key={card.num} staggerIndex={idx}>
-                <AppLink
-                  href={card.href}
-                  className="group h-full ixh-feature-card ixh-card-lift border border-slate-100 bg-white p-7 ixh-shadow-card hover:ixh-shadow-card-hover flex flex-col justify-between"
+                <SpotlightCard
+                  className="h-full ixh-feature-card ixh-card-lift border border-slate-100 bg-white ixh-shadow-card hover:ixh-shadow-card-hover"
+                  spotlightColor="rgba(245, 163, 26, 0.16)"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="w-14 h-14 rounded-full bg-[#17365D] text-white group-hover:bg-[#F5A31A] group-hover:text-[#17365D] inline-flex items-center justify-center transition-colors shrink-0">
-                        {card.icon}
+                  <AppLink
+                    href={card.href}
+                    className="group relative z-10 h-full p-4 sm:p-7 flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2 sm:gap-4">
+                        <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-[#17365D] text-white group-hover:bg-[#F5A31A] group-hover:text-[#17365D] inline-flex items-center justify-center transition-colors shrink-0">
+                          {card.icon}
+                        </div>
+                        <span
+                          aria-hidden="true"
+                          className="text-3xl sm:text-5xl font-extrabold text-[#17365D]/[0.11] leading-none select-none tabular-nums"
+                        >
+                          {card.num}
+                        </span>
                       </div>
-                      <span
-                        aria-hidden="true"
-                        className="text-5xl font-extrabold text-[#17365D]/[0.11] leading-none select-none tabular-nums"
-                      >
-                        {card.num}
-                      </span>
+                      <h2 className="mt-4 sm:mt-5 text-base sm:text-xl font-extrabold text-[#17365D] group-hover:text-[#245A92] transition-colors">
+                        {card.title}
+                      </h2>
+                      <p className="mt-1.5 sm:mt-2 text-sm text-[#334155] leading-relaxed">{card.desc}</p>
                     </div>
-                    <h2 className="mt-5 text-xl font-extrabold text-[#17365D] group-hover:text-[#245A92] transition-colors">
-                      {card.title}
-                    </h2>
-                    <p className="mt-2 text-sm text-[#334155] leading-relaxed">{card.desc}</p>
-                  </div>
-                </AppLink>
+                  </AppLink>
+                </SpotlightCard>
               </Reveal>
             ))}
           </div>
@@ -389,10 +393,9 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
         className="scroll-mt-24 py-14 lg:py-20 bg-[#EAF1F8]"
       >
         <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-          <Reveal className="max-w-2xl mx-auto text-center mb-10">
+          <div className="max-w-2xl mx-auto text-center mb-10">
             <EyebrowHeading
-              eyebrow="EKSPLORASI 3D INTERAKTIF"
-              icon={<Compass size={15} />}
+              eyebrow="Eksplorasi 3D interaktif"
               lead="Monumen 3D"
               highlight="Lambang IX-H"
               align="center"
@@ -400,7 +403,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
             <p className="mt-4 text-sm sm:text-base text-[#334155] leading-relaxed">
               Jelajahi bentuk tiga dimensi dari lambang resmi kelas IX-H, terdiri atas buku pengetahuan, empat bilah keteguhan, bintang kompas, dan {settings.studentCount} bintang siswa yang mengorbit bersama.
             </p>
-          </Reveal>
+          </div>
 
           {monumentReady ? (
             <Suspense fallback={<MonumentSkeleton />}>
@@ -470,14 +473,10 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
             )}
 
             <div className={gallery.length >= 3 ? 'lg:col-span-6' : ''}>
-              <Reveal>
-                <EyebrowHeading
-                  eyebrow="TENTANG KAMI"
-                  icon={<BookOpen size={15} />}
-                  lead={settings.aboutHeadingLead}
-                  highlight={settings.aboutHeadingHighlight}
-                />
-              </Reveal>
+              <EyebrowHeading
+                eyebrow="Tentang kami"
+                lead={`${settings.aboutHeadingLead} ${settings.aboutHeadingHighlight}`.trim()}
+              />
 
               <p className="mt-5 text-base text-[#334155] leading-relaxed">
                 {settings.aboutIntro}
@@ -510,9 +509,9 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
               </div>
 
               <blockquote className="mt-7 rounded-2xl bg-[#EAF1F8] px-6 py-5 flex items-start gap-4">
-                <Quote size={26} className="text-[#9A5500] shrink-0 mt-1" aria-hidden="true" />
+                <Quote size={26} className="text-[#245A92] shrink-0 mt-1" aria-hidden="true" />
                 <div>
-                  <p className="font-[var(--font-garamond)] italic text-lg sm:text-xl text-[#17365D] leading-snug">
+                  <p className="font-garamond italic text-lg sm:text-xl text-[#17365D] leading-snug">
                     <MottoSwap
                       line1={settings.heroTitleLine1}
                       line2={settings.heroTitleLine2}
@@ -534,16 +533,16 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                 {settings.schoolPhone && (
                   <a
                     href={`tel:${settings.schoolPhone.replace(/[^+\d]/g, '')}`}
-                    className="inline-flex items-center gap-3 group rounded-xl focus-visible:outline-[#245A92]"
+                    className="inline-flex items-center gap-3 min-h-[44px] group rounded-xl focus-visible:outline-[#245A92]"
                   >
                     <span className="w-12 h-12 rounded-full bg-[#17365D] text-white group-hover:bg-[#245A92] inline-flex items-center justify-center transition-colors">
                       <Phone size={18} aria-hidden="true" />
                     </span>
                     <span className="flex flex-col">
-                      <span className="text-xs font-bold uppercase tracking-wider text-[#9A5500]">
-                        Hubungi Sekolah
+                      <span className="text-xs font-semibold tracking-[0.02em] text-[#245A92]">
+                        Hubungi sekolah
                       </span>
-                      <span className="text-sm font-extrabold text-[#17365D]">
+                      <span className="text-sm font-extrabold text-[#17365D] tabular-nums">
                         {settings.schoolPhone}
                       </span>
                     </span>
@@ -596,7 +595,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                     staggerIndex={idx}
                     className={`${fiveItemSpan} flex flex-col items-center text-center text-white`}
                   >
-                    <div className="w-16 h-16 rounded-[24px_24px_24px_4px] bg-[#F5A31A] text-[#17365D] inline-flex items-center justify-center shadow-lg mb-4">
+                    <div className="w-16 h-16 rounded-[24px_24px_24px_4px] bg-[#F5A31A] text-[#17365D] inline-flex items-center justify-center mb-4">
                       {item.icon}
                     </div>
                     <p className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
@@ -614,27 +613,25 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
 
       {/* Struktur Kelas */}
       {structure.length > 0 && (
-        <section className="py-14 lg:py-20 bg-white">
+        <section className="py-14 lg:py-20 bg-[#EAF1F8]">
           <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-            <Reveal className="max-w-2xl mx-auto text-center mb-10">
+            <div className="max-w-2xl mx-auto text-center mb-10">
               <EyebrowHeading
-                eyebrow="STRUKTUR KELAS"
-                icon={<Users size={15} />}
-                lead="Wali Kelas &"
-                highlight="Pengurus IX-H"
+                eyebrow="Struktur kelas"
+                lead="Wali Kelas & Pengurus IX-H"
                 align="center"
               />
               <p className="mt-3 text-sm sm:text-base text-[#334155]">
                 Pendamping dan penggerak kegiatan kelas {settings.className} {settings.schoolName}.
               </p>
-            </Reveal>
+            </div>
 
             <div
-              className={`grid gap-7 ${
+              className={`grid gap-6 ${
                 structure.length === 1
-                  ? 'max-w-sm mx-auto grid-cols-1'
+                  ? 'max-w-md mx-auto grid-cols-1'
                   : structure.length === 2
-                    ? 'max-w-2xl mx-auto grid-cols-1 sm:grid-cols-2'
+                    ? 'max-w-3xl mx-auto grid-cols-1 sm:grid-cols-2'
                     : structure.length === 3
                       ? 'max-w-5xl mx-auto grid-cols-1 md:grid-cols-3'
                       : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
@@ -642,28 +639,49 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
             >
               {structure.slice(0, 4).map((person, idx) => (
                 <Reveal key={person.id} staggerIndex={idx} className="flex">
-                  <div className="w-full rounded-[28px] bg-white p-4 ixh-shadow-card ixh-card-lift border border-slate-100 text-center">
-                    <div className="rounded-[22px] overflow-hidden aspect-[4/4]">
-                      {person.photoUrl ? (
+                  {person.photoUrl ? (
+                    <div className="w-full rounded-[24px] bg-white p-4 ixh-shadow-card ixh-card-lift border border-slate-100 text-center">
+                      <div className="rounded-[18px] overflow-hidden aspect-square">
                         <SafeImage
                           src={person.photoUrl}
                           alt={person.photoAlt || person.name}
                           aspectClassName="aspect-square"
                         />
-                      ) : (
-                        <EducatorEmblemSvg role={person.role} />
-                      )}
+                      </div>
+                      <div className="pt-4 pb-2 px-2">
+                        <h3 className="text-lg font-extrabold text-[#17365D]">{person.name}</h3>
+                        <p className="mt-1 text-xs font-semibold tracking-[0.02em] text-[#245A92]">
+                          {person.role}
+                        </p>
+                        {person.note && (
+                          <p className="mt-2 text-sm text-slate-600 leading-relaxed">{person.note}</p>
+                        )}
+                      </div>
                     </div>
-                    <div className="pt-5 pb-2 px-2">
-                      <h3 className="text-lg font-extrabold text-[#17365D]">{person.name}</h3>
-                      <p className="mt-1 text-xs font-bold uppercase tracking-wider text-[#9A5500]">
-                        {person.role}
-                      </p>
-                      {person.note && (
-                        <p className="mt-2 text-xs text-slate-600 leading-relaxed">{person.note}</p>
-                      )}
+                  ) : (
+                    <div className="w-full rounded-[24px] bg-white p-5 ixh-shadow-card ixh-card-lift border border-slate-100 flex items-center gap-4 text-left">
+                      <PersonAvatar
+                        name={person.name}
+                        isHomeroom={person.isHomeroom}
+                        sizeClassName="w-16 h-16"
+                        textClassName="text-lg"
+                        iconSize={26}
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold tracking-[0.02em] text-[#245A92]">
+                          {person.role}
+                        </p>
+                        <h3 className="mt-0.5 text-lg font-extrabold text-[#17365D] leading-snug">
+                          {person.name}
+                        </h3>
+                        {person.note && (
+                          <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">
+                            {person.note}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </Reveal>
               ))}
             </div>
@@ -686,11 +704,10 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
           <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
               <div>
-                <div className="flex items-center gap-2 text-xs sm:text-[13px] font-bold uppercase tracking-[0.14em] text-[#F5A31A] mb-3">
-                  <Images size={15} aria-hidden="true" />
-                  <span>GALERI FOTO</span>
-                </div>
-                <h2 className="ixh-night-heading text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold uppercase tracking-wider text-white">
+                <p className="text-xs sm:text-[13px] font-bold uppercase tracking-[0.08em] text-[#F5A31A] mb-2.5">
+                  Galeri foto
+                </p>
+                <h2 className="ixh-night-heading text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold tracking-tight text-white">
                   Momen &amp; Kenangan <span className="text-[#F5A31A]">IX-H</span>
                 </h2>
               </div>
@@ -710,14 +727,12 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
 
       {/* Kategori Berita */}
       {publishedCategories.length >= 3 && (
-        <section className="py-16 lg:py-20 bg-white">
+        <section className="py-16 lg:py-20 bg-[#EAF1F8]">
           <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
             <div className="text-center mb-10">
               <EyebrowHeading
-                eyebrow="TOPIK BERITA"
-                icon={<FolderOpen size={15} />}
-                lead="Jelajahi Kategori"
-                highlight="Kegiatan IX-H"
+                eyebrow="Topik berita"
+                lead="Jelajahi Kategori Kegiatan IX-H"
                 align="center"
               />
             </div>
@@ -727,15 +742,15 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                 <AppLink
                   key={cat.name}
                   href={`/berita?kategori=${encodeURIComponent(cat.name)}`}
-                  className="group rounded-2xl bg-[#EAF1F8] hover:bg-[#17365D] p-6 transition-colors text-center"
+                  className="group rounded-2xl bg-white hover:bg-[#17365D] p-6 ixh-shadow-card transition-colors text-center"
                 >
-                  <div className="w-12 h-12 mx-auto rounded-full bg-white text-[#17365D] group-hover:bg-[#F5A31A] inline-flex items-center justify-center transition-colors">
+                  <div className="w-12 h-12 mx-auto rounded-full bg-[#EAF1F8] text-[#17365D] group-hover:bg-[#F5A31A] inline-flex items-center justify-center transition-colors">
                     <FolderOpen size={20} aria-hidden="true" />
                   </div>
                   <h3 className="mt-4 text-base font-extrabold text-[#17365D] group-hover:text-white transition-colors">
                     {cat.name}
                   </h3>
-                  <p className="mt-1 font-mono text-xs text-slate-600 group-hover:text-white/80">
+                  <p className="mt-1 text-xs tabular-nums text-slate-600 group-hover:text-white/80">
                     {cat.count} artikel
                   </p>
                 </AppLink>
@@ -747,86 +762,133 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
 
       {/* Berita & Pengumuman Terbaru */}
       {latestArticles.length > 0 && (
-        <section className="py-14 lg:py-20 bg-[#EAF1F8]">
+        <section className="py-14 lg:py-20 bg-white">
           <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-            <Reveal className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
               <EyebrowHeading
-                eyebrow="KABAR TERKINI"
-                icon={<Newspaper size={15} />}
+                eyebrow="Kabar terkini"
                 lead="Berita & Pengumuman"
                 highlight="Terbaru"
               />
               <PillButton href="/berita" variant="amber">
                 Lihat Arsip Berita
               </PillButton>
-            </Reveal>
+            </div>
 
-            <div
-              className={`grid gap-7 ${
-                latestArticles.length === 1
-                  ? 'max-w-md mx-auto grid-cols-1'
-                  : latestArticles.length === 2
-                    ? 'max-w-4xl mx-auto grid-cols-1 md:grid-cols-2'
-                    : 'grid-cols-1 md:grid-cols-3'
-              }`}
-            >
-              {latestArticles.map((art, idx) => (
-                <Reveal key={art.id} staggerIndex={idx} className="flex">
-                  <article className="group w-full rounded-[28px] bg-white overflow-hidden ixh-shadow-card ixh-card-lift border border-slate-100 flex flex-col">
-                    <div className="relative aspect-[16/10] overflow-hidden">
+            {latestArticles.length === 1 ? (() => {
+              const art = latestArticles[0];
+              const readMins =
+                art.readingMinutes ?? computeReadingMinutes(countDocWords(getArticleTipTapDoc(art)));
+              return (
+                <Reveal>
+                  <article className="group rounded-[28px] bg-white overflow-hidden ixh-shadow-card ixh-card-lift border border-slate-200/80 grid grid-cols-1 md:grid-cols-12">
+                    <div className="relative md:col-span-7 aspect-[16/10] md:aspect-auto md:min-h-[340px] overflow-hidden">
                       <SafeImage
                         src={art.featuredImage}
                         alt={art.featuredImageAlt || art.title}
-                        aspectClassName="aspect-[16/10]"
+                        aspectClassName="h-full w-full aspect-[16/10] md:aspect-auto"
                       />
-                      <span className="absolute top-4 right-4 rounded-full bg-[#17365D] text-white px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider">
+                      <span className="absolute top-4 left-4 rounded-full bg-[#17365D] text-white px-3.5 py-1 text-xs font-semibold tracking-[0.02em]">
                         {art.kind === 'pengumuman' ? 'Pengumuman' : art.category}
                       </span>
                     </div>
-                    <div className="p-6 flex-1 flex flex-col justify-between">
+                    <div className="md:col-span-5 p-6 sm:p-8 lg:p-10 flex flex-col justify-between">
                       <div>
-                        <p className="font-mono text-xs text-slate-600">
-                          {formatIndonesianDate(art.publishedAt)} · {art.author}
+                        <p className="text-xs font-medium text-slate-600 tabular-nums">
+                          {formatIndonesianShortDateTimeWib(art.publishedAt)} · {readMins} menit baca
                         </p>
-                        <h3 className="mt-2.5 text-xl font-extrabold text-[#17365D] leading-snug group-hover:text-[#245A92] transition-colors">
+                        <h3 className="mt-3 font-newsreader text-2xl sm:text-3xl font-bold text-[#17365D] leading-snug group-hover:text-[#245A92] transition-colors">
                           <AppLink href={`/berita/${art.slug}`}>{art.title}</AppLink>
                         </h3>
-                        <p className="mt-2.5 text-sm text-[#334155] leading-relaxed line-clamp-3">
+                        <p className="mt-3 text-sm sm:text-base text-[#334155] leading-relaxed">
                           {art.excerpt}
                         </p>
                       </div>
-                      <div className="mt-5 pt-4 border-t border-slate-100">
+                      <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between gap-4">
+                        <span className="text-xs font-medium text-slate-600 truncate">
+                          {art.authorName || art.author}
+                        </span>
                         <AppLink
                           href={`/berita/${art.slug}`}
-                          className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#17365D] group-hover:text-[#245A92] transition-colors"
+                          className="inline-flex items-center gap-2 min-h-[44px] text-sm font-bold text-[#17365D] group-hover:text-[#245A92] transition-colors shrink-0"
                         >
-                          <span>Baca Selengkapnya</span>
-                          <ArrowRight size={14} aria-hidden="true" />
+                          <span>Baca selengkapnya</span>
+                          <ArrowRight size={15} aria-hidden="true" />
                         </AppLink>
                       </div>
                     </div>
                   </article>
                 </Reveal>
-              ))}
-            </div>
+              );
+            })() : (
+              <div
+                className={`grid gap-7 ${
+                  latestArticles.length === 2
+                    ? 'max-w-4xl mx-auto grid-cols-1 md:grid-cols-2'
+                    : 'grid-cols-1 md:grid-cols-3'
+                }`}
+              >
+                {latestArticles.map((art, idx) => {
+                  const readMins =
+                    art.readingMinutes ??
+                    computeReadingMinutes(countDocWords(getArticleTipTapDoc(art)));
+                  return (
+                    <Reveal key={art.id} staggerIndex={idx} className="flex">
+                      <article className="group w-full rounded-[28px] bg-white overflow-hidden ixh-shadow-card ixh-card-lift border border-slate-200/80 flex flex-col">
+                        <div className="relative aspect-[16/10] overflow-hidden">
+                          <SafeImage
+                            src={art.featuredImage}
+                            alt={art.featuredImageAlt || art.title}
+                            aspectClassName="aspect-[16/10]"
+                          />
+                          <span className="absolute top-4 right-4 rounded-full bg-[#17365D] text-white px-3.5 py-1 text-xs font-semibold tracking-[0.02em]">
+                            {art.kind === 'pengumuman' ? 'Pengumuman' : art.category}
+                          </span>
+                        </div>
+                        <div className="p-6 flex-1 flex flex-col justify-between">
+                          <div>
+                            <p className="text-xs font-medium text-slate-600 tabular-nums">
+                              {formatIndonesianShortDateTimeWib(art.publishedAt)} · {readMins} menit baca
+                            </p>
+                            <h3 className="mt-2.5 font-newsreader text-xl font-bold text-[#17365D] leading-snug group-hover:text-[#245A92] transition-colors">
+                              <AppLink href={`/berita/${art.slug}`}>{art.title}</AppLink>
+                            </h3>
+                            <p className="mt-2.5 text-sm text-[#334155] leading-relaxed line-clamp-3">
+                              {art.excerpt}
+                            </p>
+                          </div>
+                          <div className="mt-5 pt-4 border-t border-slate-100">
+                            <AppLink
+                              href={`/berita/${art.slug}`}
+                              className="inline-flex items-center gap-2 text-sm font-bold text-[#17365D] group-hover:text-[#245A92] transition-colors"
+                            >
+                              <span>Baca selengkapnya</span>
+                              <ArrowRight size={14} aria-hidden="true" />
+                            </AppLink>
+                          </div>
+                        </div>
+                      </article>
+                    </Reveal>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
       )}
 
       {/* Agenda Mendatang */}
-      <section ref={eventsSectionRef} className="py-14 lg:py-20 bg-white">
+      <section ref={eventsSectionRef} className="py-14 lg:py-20 bg-[#EAF1F8]">
         <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-          <Reveal className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
             <div>
               <EyebrowHeading
-                eyebrow="AGENDA KELAS"
-                icon={<CalendarDays size={15} />}
-                lead="Agenda & Acara"
-                highlight="Mendatang"
+                eyebrow="Agenda kelas"
+                lead="Agenda & Acara Mendatang"
               />
               {nearestCountdown && (
-                <p className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#EAF1F8] border border-[#17365D]/15 px-3.5 py-2 text-xs font-bold text-[#17365D]">
-                  <Clock size={14} className="text-[#9A5500] shrink-0" aria-hidden="true" />
+                <p className="mt-4 inline-flex items-center gap-2 rounded-xl bg-white border border-[#17365D]/15 px-3.5 py-2 text-xs font-bold text-[#17365D]">
+                  <Clock size={14} className="text-[#245A92] shrink-0" aria-hidden="true" />
                   <span>
                     Terdekat: {nearestCountdown.title} ({nearestCountdown.label})
                   </span>
@@ -836,10 +898,10 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
             <PillButton href="/agenda" variant="outline">
               Lihat Semua Agenda
             </PillButton>
-          </Reveal>
+          </div>
 
           {upcomingEvents.length === 0 ? (
-            <div className="rounded-[28px] bg-[#EAF1F8] p-8 sm:p-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+            <div className="rounded-[28px] bg-white p-8 sm:p-10 ixh-shadow-card flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div className="flex items-start gap-4">
                 <div className="w-14 h-14 rounded-2xl bg-[#17365D] text-[#F5A31A] inline-flex items-center justify-center shrink-0">
                   <Calendar size={24} aria-hidden="true" />
@@ -882,7 +944,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                           <span className="block text-xl font-extrabold leading-none tabular-nums">
                             {badge.day}
                           </span>
-                          <span className="block text-[10px] font-bold uppercase tracking-wider mt-0.5">
+                          <span className="block text-xs font-bold tracking-[0.02em] mt-0.5">
                             {badge.month}
                           </span>
                         </div>
@@ -895,7 +957,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                           </p>
                         </div>
                         <p className="mt-4 pt-4 border-t border-slate-100 text-xs font-medium text-slate-600 flex items-center gap-2">
-                          <MapPin size={14} className="text-[#9A5500] shrink-0" aria-hidden="true" />
+                          <MapPin size={14} className="text-[#245A92] shrink-0" aria-hidden="true" />
                           <span>{ev.venue}</span>
                         </p>
                       </div>
@@ -923,12 +985,10 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
           className="py-14 lg:py-20 bg-[#17365D] text-white"
         >
           <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-            <Reveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-10">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-10">
               <EyebrowHeading
-                eyebrow="PESAN & KESAN"
-                icon={<Quote size={15} />}
-                lead="Suara dari"
-                highlight="Buku Tamu"
+                eyebrow="Pesan & kesan"
+                lead="Suara dari Buku Tamu"
                 dark
               />
               {guestbook.length > 3 && (
@@ -951,16 +1011,11 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                   </button>
                 </div>
               )}
-            </Reveal>
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {[0, 1, 2].map((offset) => {
                 const msg = guestbook[(quoteIdx + offset) % guestbook.length];
-                const initials = msg.senderName
-                  .split(' ')
-                  .slice(0, 2)
-                  .map((w) => w[0]?.toUpperCase() || '')
-                  .join('');
                 return (
                   <article
                     key={`${msg.id}-${quoteIdx}`}
@@ -970,9 +1025,11 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                       &ldquo;{msg.message}&rdquo;
                     </p>
                     <div className="mt-6 pt-4 border-t border-slate-100 flex items-center gap-3.5">
-                      <div className="w-11 h-11 rounded-full bg-[#17365D] text-[#F5A31A] font-bold text-sm inline-flex items-center justify-center shrink-0">
-                        {initials || 'IX'}
-                      </div>
+                      <PersonAvatar
+                        name={msg.senderName}
+                        sizeClassName="w-11 h-11"
+                        textClassName="text-sm"
+                      />
                       <div className="min-w-0">
                         <p className="font-bold text-sm text-[#17365D] truncate">{msg.senderName}</p>
                         <p className="text-xs text-slate-600 truncate">{msg.senderRole || 'Pengunjung'}</p>
@@ -987,7 +1044,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
       )}
 
       {/* Buku Tamu (Paling Bawah) */}
-      <section className="py-14 lg:py-20 bg-[#EAF1F8]">
+      <section className="py-14 lg:py-20 bg-white">
         <div className="max-w-[1280px] mx-auto px-6 lg:px-12 space-y-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-6">
@@ -996,21 +1053,19 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
 
             <div className="lg:col-span-6">
               <EyebrowHeading
-                eyebrow="BUKU TAMU IX-H"
-                icon={<MessageSquareQuote size={15} />}
-                lead="Sapa & Tinggalkan"
-                highlight="Kesan Untuk IX-H"
+                eyebrow="Buku tamu IX-H"
+                lead="Sapa & Tinggalkan Kesan untuk IX-H"
               />
               <p className="mt-4 text-base text-[#334155] leading-relaxed">
                 Orang tua, guru, alumni, maupun teman sejawat dapat mengirimkan pesan penyemangat untuk kelas {settings.className}. Pesan yang masuk dimoderasi terlebih dahulu oleh admin kelas.
               </p>
-              <div className="mt-6 rounded-[24px] bg-white p-6 ixh-shadow-card space-y-3 text-sm">
+              <div className="mt-6 rounded-[24px] bg-[#EAF1F8] p-6 space-y-3 text-sm">
                 <p className="flex items-center gap-3 text-[#17365D] font-semibold">
-                  <Mail size={17} className="text-[#9A5500] shrink-0" aria-hidden="true" />
+                  <Mail size={17} className="text-[#245A92] shrink-0" aria-hidden="true" />
                   <span>Email Kelas: {settings.classEmail}</span>
                 </p>
                 <p className="flex items-center gap-3 text-[#17365D] font-semibold">
-                  <MapPin size={17} className="text-[#9A5500] shrink-0" aria-hidden="true" />
+                  <MapPin size={17} className="text-[#245A92] shrink-0" aria-hidden="true" />
                   <span>{settings.schoolName} ({settings.schoolShortName})</span>
                 </p>
               </div>

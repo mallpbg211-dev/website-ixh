@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect } from 'react';
+import { LazyMotion, MotionConfig, domAnimation } from 'motion/react';
 import { HomePage } from './components/home/HomePage';
 import { SiteShell } from './components/layout/SiteShell';
 import { AboutPage } from './components/pages/AboutPage';
@@ -18,26 +19,67 @@ const LazyAdminCmsApp = lazy(() =>
   import('./components/admin/AdminCmsApp').then((m) => ({ default: m.AdminCmsApp })),
 );
 
+function upsertMeta(attr: 'name' | 'property', key: string, content: string | undefined) {
+  const existing = document.querySelector(`meta[${attr}="${key}"]`);
+  if (!content) {
+    existing?.remove();
+    return;
+  }
+  if (existing) {
+    existing.setAttribute('content', content);
+  } else {
+    const el = document.createElement('meta');
+    el.setAttribute(attr, key);
+    el.setAttribute('content', content);
+    document.head.appendChild(el);
+  }
+}
+
 function updatePageHead(opts: {
   title: string;
   description: string;
   canonical: string;
   ogImage?: string;
+  ogType?: 'website' | 'article';
+  publishedTime?: string;
+  modifiedTime?: string;
+  articleSection?: string;
+  articleTags?: string[];
+  noIndex?: boolean;
 }) {
   document.title = opts.title;
-  const descEl = document.querySelector('meta[name="description"]');
-  if (descEl) descEl.setAttribute('content', opts.description);
-  const ogTitleEl = document.querySelector('meta[property="og:title"]');
-  if (ogTitleEl) ogTitleEl.setAttribute('content', opts.title);
-  const ogDescEl = document.querySelector('meta[property="og:description"]');
-  if (ogDescEl) ogDescEl.setAttribute('content', opts.description);
+  upsertMeta('name', 'description', opts.description);
+  upsertMeta('property', 'og:title', opts.title);
+  upsertMeta('property', 'og:description', opts.description);
+  upsertMeta('property', 'og:type', opts.ogType || 'website');
   const canonEl = document.querySelector('link[rel="canonical"]');
   if (canonEl) canonEl.setAttribute('href', opts.canonical);
   if (opts.ogImage) {
-    const ogImgEl = document.querySelector('meta[property="og:image"]');
-    if (ogImgEl) ogImgEl.setAttribute('content', opts.ogImage);
-    const twImgEl = document.querySelector('meta[name="twitter:image"]');
-    if (twImgEl) twImgEl.setAttribute('content', opts.ogImage);
+    upsertMeta('property', 'og:image', opts.ogImage);
+    upsertMeta('name', 'twitter:image', opts.ogImage);
+  }
+  upsertMeta('property', 'article:published_time', opts.publishedTime);
+  upsertMeta('property', 'article:modified_time', opts.modifiedTime);
+  upsertMeta('property', 'article:section', opts.articleSection);
+  document.querySelectorAll('meta[property="article:tag"]').forEach((el) => el.remove());
+  for (const tag of opts.articleTags ?? []) {
+    if (!tag.trim()) continue;
+    const el = document.createElement('meta');
+    el.setAttribute('property', 'article:tag');
+    el.setAttribute('content', tag.trim());
+    document.head.appendChild(el);
+  }
+  const existingRobots = document.querySelector('meta[name="robots"]:not(#admin-noindex-meta)');
+  if (opts.noIndex) {
+    if (existingRobots) existingRobots.setAttribute('content', 'noindex, nofollow');
+    else {
+      const el = document.createElement('meta');
+      el.setAttribute('name', 'robots');
+      el.setAttribute('content', 'noindex, nofollow');
+      document.head.appendChild(el);
+    }
+  } else {
+    existingRobots?.remove();
   }
 }
 
@@ -92,19 +134,25 @@ function PageLoadingSkeleton({ pathname }: { pathname: string }) {
 }
 
 function AppRouterView() {
-  const { pathname } = useRouter();
+  const { pathname, search } = useRouter();
   const { data, loading, error, refresh } = useSiteData();
 
   useEffect(() => {
     if (!data) return;
-    const meta = resolveRouteMetaAndStatus(pathname, data);
+    const meta = resolveRouteMetaAndStatus(`${pathname}${search}`, data);
     updatePageHead({
       title: meta.title,
       description: meta.description,
       canonical: meta.canonical,
       ogImage: meta.ogImage,
+      ogType: meta.ogType,
+      publishedTime: meta.publishedTime,
+      modifiedTime: meta.modifiedTime,
+      articleSection: meta.articleSection,
+      articleTags: meta.articleTags,
+      noIndex: meta.noIndex,
     });
-  }, [pathname, data]);
+  }, [pathname, search, data]);
 
   if (pathname === '/admin') {
     return (
@@ -160,8 +208,8 @@ function AppRouterView() {
     content = (
       <section className="py-24 bg-[#EAF1F8]">
         <div className="max-w-xl mx-auto px-6 text-center">
-          <p className="font-mono text-xs font-bold uppercase tracking-widest text-[#9A5500]">
-            404: HALAMAN TIDAK DITEMUKAN
+          <p className="font-mono text-xs font-bold uppercase tracking-[0.08em] text-[#245A92]">
+            404: Halaman tidak ditemukan
           </p>
           <h1 className="mt-3 text-3xl sm:text-4xl font-extrabold text-[#17365D]">
             Halaman Tidak Tersedia
@@ -185,9 +233,13 @@ function AppRouterView() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <RouterProvider>
-        <AppRouterView />
-      </RouterProvider>
+      <MotionConfig reducedMotion="user">
+        <LazyMotion features={domAnimation}>
+          <RouterProvider>
+            <AppRouterView />
+          </RouterProvider>
+        </LazyMotion>
+      </MotionConfig>
     </ErrorBoundary>
   );
 }

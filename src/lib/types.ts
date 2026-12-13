@@ -20,6 +20,35 @@ export interface ContentBlock {
   imageCredit?: string;
 }
 
+export interface TipTapMark {
+  type: string;
+  attrs?: Record<string, unknown>;
+}
+
+export interface TipTapNode {
+  type: string;
+  attrs?: Record<string, unknown>;
+  content?: TipTapNode[];
+  marks?: TipTapMark[];
+  text?: string;
+}
+
+export interface TipTapDoc {
+  type: 'doc';
+  content: TipTapNode[];
+}
+
+export type PageBannerKey =
+  | 'about'
+  | 'students'
+  | 'structure'
+  | 'gallery'
+  | 'news'
+  | 'events'
+  | 'guestbook';
+
+export type PageBannersConfig = Partial<Record<PageBannerKey, string>>;
+
 export interface SeoFields {
   seoTitle: string;
   metaDescription: string;
@@ -38,6 +67,11 @@ export interface ArticleRecord {
   excerpt: string;
   category: string;
   author: string;
+  authorName?: string;
+  editorName?: string;
+  photographer?: string;
+  tags?: string[];
+  readingMinutes?: number;
   status: ContentStatus;
   publishedAt: string;
   scheduledFor?: string;
@@ -48,6 +82,9 @@ export interface ArticleRecord {
   featuredImageCaption?: string;
   featuredImageCredit?: string;
   blocks: ContentBlock[];
+  body?: TipTapDoc;
+  bodyVersion?: 2;
+  legacyBlocksBackup?: ContentBlock[];
   seo: SeoFields;
   revisions: Array<{
     timestamp: string;
@@ -108,6 +145,8 @@ export interface GalleryItemRecord {
   dateTaken?: string;
   credit?: string;
   imageUrl: string;
+  thumbUrl?: string;
+  largeUrl?: string;
   imageAlt: string;
   featured: boolean;
   published: boolean;
@@ -130,6 +169,9 @@ export interface MediaAsset {
   id: string;
   filename: string;
   url: string;
+  thumbUrl?: string;
+  largeUrl?: string;
+  kind?: 'image' | 'file';
   mimeType: string;
   sizeBytes: number;
   altText: string;
@@ -185,6 +227,7 @@ export interface SiteSettings {
   copyApproved: boolean;
   searchConsoleVerificationCode?: string;
   searchConsoleConnected: boolean;
+  pageBanners?: PageBannersConfig;
 }
 
 export interface ComputedStats {
@@ -213,6 +256,27 @@ export interface PublicSitePayload {
   guestbook: GuestbookMessage[];
 }
 
+export interface BackupRunRecord {
+  timestamp: string;
+  dateKey: string;
+  scope: 'daily' | 'manual';
+  status: 'ok' | 'partial' | 'failed';
+  jsonFiles: number;
+  mediaIncluded: boolean;
+  mediaFiles: number;
+  mediaBytes: number;
+  error?: string;
+}
+
+export interface BackupStatusSummary {
+  retentionDays: number;
+  includeMedia: boolean;
+  availableDates: string[];
+  mediaDates: string[];
+  latestRun: BackupRunRecord | null;
+  history: BackupRunRecord[];
+}
+
 export interface AdminDashboardPayload {
   counts: {
     publishedArticles: number;
@@ -235,9 +299,11 @@ export interface AdminDashboardPayload {
   articles: ArticleRecord[];
   events: EventRecord[];
   students: StudentRecord[];
+  studentsUpdatedAt?: string;
   structure: ClassOfficerRecord[];
   gallery: GalleryItemRecord[];
   guestbook: GuestbookMessage[];
   media: MediaAsset[];
   settings: SiteSettings;
 }
+

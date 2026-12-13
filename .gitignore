@@ -11,3 +11,6 @@ public/uploads/
 .aistudio/
 agent/
 .agents/
+test-results/
+playwright-report/
+

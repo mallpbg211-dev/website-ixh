@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useMemo } from 'react';
-import { Compass, Info } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { buildTree } from '../../lib/cmsLogic';
 import { useRouter } from '../../lib/router';
 import type { ClassOfficerRecord, PublicSitePayload } from '../../lib/types';
@@ -81,17 +81,15 @@ export function StructurePage({ data }: { data: PublicSitePayload }) {
         title={`Struktur Kelas ${settings.className}`}
         subtitle={`Wali kelas dan jajaran pengurus kelas ${settings.className} ${settings.schoolName} periode ${settings.academicPeriod}.`}
         breadcrumbs={[{ label: 'Struktur Kelas' }]}
-        backgroundImage={settings.heroSlides[0]?.imageUrl}
+        backgroundImage={settings.pageBanners?.structure || settings.heroSlides[0]?.imageUrl}
       />
 
       <section className="py-16 lg:py-20 bg-white">
         <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
           <div className="text-center max-w-2xl mx-auto mb-12">
             <EyebrowHeading
-              eyebrow="BAGAN ORGANISASI"
-              icon={<Compass size={15} />}
-              lead="Pohon Struktur"
-              highlight={`Kelas ${settings.className}`}
+              eyebrow="Bagan organisasi"
+              lead={`Pohon Struktur Kelas ${settings.className}`}
               align="center"
             />
             <p className="mt-3 text-sm sm:text-base text-[#334155]">

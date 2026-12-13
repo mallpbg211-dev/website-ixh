@@ -3,8 +3,8 @@ import { ChevronLeft, ChevronRight, Instagram, Search, ShieldAlert, Users } from
 import { getInstagramProfileUrl } from '../../lib/cmsLogic';
 import { useRouter } from '../../lib/router';
 import type { PublicSitePayload } from '../../lib/types';
-import { EducatorEmblemSvg } from '../home/HabitsAnd5SSection';
 import { studentToIdentitySubject } from '../ui/IdentityCard';
+import { PersonAvatar } from '../ui/PersonAvatar';
 import { InnerPageBanner, PillButton } from '../ui/ReferencePrimitives';
 
 const IdentityCardDialog = React.lazy(() => import('../ui/IdentityCardDialog'));
@@ -109,18 +109,18 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
         title={`Anggota Kelas ${settings.className}`}
         subtitle={`Direktori resmi ${settings.studentCount} siswa ${settings.schoolName} (${settings.academicPeriod}).`}
         breadcrumbs={[{ label: 'Anggota' }]}
-        backgroundImage={settings.heroSlides[0]?.imageUrl}
+        backgroundImage={settings.pageBanners?.students || settings.heroSlides[0]?.imageUrl}
       />
 
       <section className="ixh-night py-16 lg:py-20">
         <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
             <div>
-              <p className="font-mono text-xs font-bold uppercase tracking-[0.18em] text-[#F5A31A] mb-2">
-                DIREKTORI SISWA IX-H
+              <p className="text-xs font-bold uppercase tracking-[0.08em] text-[#F5A31A] mb-2">
+                Direktori siswa IX-H
               </p>
-              <h2 className="ixh-night-heading text-2xl sm:text-3xl font-extrabold uppercase tracking-wider text-white">
-                ANGGOTA KELAS
+              <h2 className="ixh-night-heading text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                Anggota Kelas
               </h2>
             </div>
             <p className="text-sm text-white/80 max-w-md">
@@ -154,7 +154,7 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
                 type="button"
                 onClick={() => handleFilterChange('all')}
                 aria-pressed={roleFilter === 'all'}
-                className={`px-4 min-h-[44px] rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                className={`px-4 min-h-[44px] rounded-xl text-xs font-semibold tracking-[0.02em] transition-colors cursor-pointer ${
                   roleFilter === 'all'
                     ? 'bg-[#F5A31A] text-[#17365D]'
                     : 'bg-white/10 text-white hover:bg-white/20'
@@ -166,13 +166,13 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
                 type="button"
                 onClick={() => handleFilterChange('with-role')}
                 aria-pressed={roleFilter === 'with-role'}
-                className={`px-4 min-h-[44px] rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                className={`px-4 min-h-[44px] rounded-xl text-xs font-semibold tracking-[0.02em] transition-colors cursor-pointer ${
                   roleFilter === 'with-role'
                     ? 'bg-[#F5A31A] text-[#17365D]'
                     : 'bg-white/10 text-white hover:bg-white/20'
                 }`}
               >
-                Pengurus / Peran Khusus
+                Pengurus / Peran khusus
               </button>
             </div>
           </div>
@@ -220,25 +220,14 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
                       style={{ animationDelay: `${Math.min(idx, 7) * 60}ms` }}
                       className="group relative ixh-night-card ixh-card-tilt p-4 sm:p-6 flex flex-col items-center text-center hover:border-white/30 hover:bg-white/[0.11]"
                     >
-                      <div
-                        className={`w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden shrink-0 bg-[#17365D] ${
-                          hasRole ? 'ring-[3px] ring-[#F5A31A]' : 'ring-[3px] ring-[#3978B9]'
-                        }`}
-                      >
-                        {showPhoto ? (
-                          <img
-                            src={student.photoUrl}
-                            alt={student.photoAlt || `${student.name} - ${effectiveRole || 'Siswa IX-H'}`}
-                            width={224}
-                            height={224}
-                            loading="lazy"
-                            decoding="async"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <EducatorEmblemSvg role={effectiveRole || 'Siswa IX-H'} />
-                        )}
-                      </div>
+                      <PersonAvatar
+                        name={student.name}
+                        photoUrl={showPhoto ? student.photoUrl : undefined}
+                        photoAlt={student.photoAlt || `${student.name} - ${effectiveRole || 'Siswa IX-H'}`}
+                        sizeClassName="w-24 h-24 sm:w-28 sm:h-28"
+                        textClassName="text-2xl"
+                        className={hasRole ? 'ring-[3px] ring-[#F5A31A] border-transparent' : 'ring-[3px] ring-[#3978B9] border-transparent'}
+                      />
 
                       <p className="mt-4 font-mono text-xs font-semibold text-[#F5A31A] tabular-nums">
                         #{String(student.number).padStart(2, '0')}
@@ -256,7 +245,7 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
                       </h3>
 
                       {effectiveRole && (
-                        <span className="mt-2 inline-block rounded-full bg-[#F5A31A] text-[#17365D] px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider">
+                        <span className="mt-2 inline-block rounded-full bg-[#F5A31A] text-[#17365D] px-3 py-0.5 text-xs font-semibold tracking-[0.02em]">
                           {effectiveRole}
                         </span>
                       )}
@@ -266,7 +255,7 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
                           href={igUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="relative z-10 mt-3 inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full bg-white/10 hover:bg-[#F5A31A] text-xs font-semibold text-white hover:text-[#17365D] transition-colors"
+                          className="relative z-10 mt-3 inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-full bg-white/10 hover:bg-[#F5A31A] text-xs font-semibold text-white hover:text-[#17365D] transition-colors"
                         >
                           <Instagram size={13} aria-hidden="true" />
                           <span>{student.instagramHandle}</span>
@@ -287,10 +276,10 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
                     type="button"
                     disabled={currentPage <= 1}
                     onClick={() => goToPage(currentPage - 1)}
-                    className="min-h-[44px] min-w-[44px] px-4 rounded-xl bg-white/10 text-white hover:bg-white/20 disabled:opacity-40 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] px-4 rounded-xl bg-white/10 text-white hover:bg-white/20 disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <ChevronLeft size={16} aria-hidden="true" />
-                    <span>Prev</span>
+                    <span>Sebelumnya</span>
                   </button>
 
                   {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
@@ -299,7 +288,7 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
                       type="button"
                       onClick={() => goToPage(pageNum)}
                       aria-current={pageNum === currentPage ? 'page' : undefined}
-                      className={`min-h-[44px] min-w-[44px] px-3 rounded-xl font-mono text-sm font-bold transition-colors cursor-pointer ${
+                      className={`min-h-[44px] min-w-[44px] px-3 rounded-xl font-mono text-sm font-bold tabular-nums transition-colors cursor-pointer ${
                         pageNum === currentPage
                           ? 'bg-[#F5A31A] text-[#17365D]'
                           : 'bg-white/10 text-white hover:bg-white/20'
@@ -313,9 +302,9 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
                     type="button"
                     disabled={currentPage >= totalPages}
                     onClick={() => goToPage(currentPage + 1)}
-                    className="min-h-[44px] min-w-[44px] px-4 rounded-xl bg-white/10 text-white hover:bg-white/20 disabled:opacity-40 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] px-4 rounded-xl bg-white/10 text-white hover:bg-white/20 disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <span>Next</span>
+                    <span>Berikutnya</span>
                     <ChevronRight size={16} aria-hidden="true" />
                   </button>
                 </nav>

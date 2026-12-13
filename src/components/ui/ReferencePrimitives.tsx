@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronRight, Home } from 'lucide-react';
 import { AppLink } from '../../lib/router';
 import { OptimizedHeroImage } from '../BrandMark';
+import { BlurText } from './BlurText';
 
 interface EyebrowHeadingProps {
   eyebrow: string;
@@ -27,10 +28,10 @@ export function EyebrowHeading({
   className = '',
 }: EyebrowHeadingProps) {
   const alignClass = align === 'center' ? 'text-center items-center' : 'text-left items-start';
-  const accentTextClass = dark ? 'text-[#F5A31A]' : 'text-[#9A5500]';
+  const accentTextClass = dark ? 'text-[#F5A31A]' : 'text-[#245A92]';
   return (
     <div className={`flex flex-col ${alignClass} ${className}`}>
-      <span className={`inline-flex items-center gap-2 text-xs sm:text-[13px] font-bold uppercase tracking-[0.14em] mb-3 ${accentTextClass}`}>
+      <span className={`inline-flex items-center gap-2 text-xs sm:text-[13px] font-bold uppercase tracking-[0.08em] mb-2.5 ${accentTextClass}`}>
         {icon && <span aria-hidden="true" className="inline-flex">{icon}</span>}
         <span>{eyebrow}</span>
       </span>
@@ -39,14 +40,19 @@ export function EyebrowHeading({
           dark ? 'text-white' : 'text-[#17365D]'
         }`}
       >
-        {lead}
+        <BlurText text={lead} />
         {highlight && (
           <>
             {' '}
-            <span className={accentTextClass}>{highlight}</span>
+            <BlurText text={highlight} wordClassName={accentTextClass} />
           </>
         )}
-        {tail ? ` ${tail}` : ''}
+        {tail ? (
+          <>
+            {' '}
+            <BlurText text={tail} />
+          </>
+        ) : null}
       </Tag>
     </div>
   );
@@ -89,7 +95,7 @@ export function PillButton({
 
   const inner = (
     <>
-      <span>{children}</span>
+      <span className="inline-flex items-center justify-center gap-2.5">{children}</span>
       {showArrow && (
         <ArrowRight
           size={16}
@@ -134,7 +140,7 @@ export function InnerPageBanner({
   backgroundImage,
 }: InnerPageBannerProps) {
   return (
-    <section className="relative overflow-hidden bg-[#17365D] min-h-[240px] sm:min-h-[280px] flex items-center">
+    <section className="relative overflow-hidden bg-[#17365D] min-h-[164px] sm:min-h-[192px] flex items-center">
       {backgroundImage && (
         <OptimizedHeroImage
           src={backgroundImage}
@@ -144,8 +150,8 @@ export function InnerPageBanner({
         />
       )}
       <div className="ixh-banner-overlay absolute inset-0" aria-hidden="true" />
-      <div className="relative z-10 max-w-[1280px] w-full mx-auto px-6 lg:px-12 py-12">
-        <nav aria-label="Breadcrumb" className="mb-4">
+      <div className="relative z-10 max-w-[1280px] w-full mx-auto px-6 lg:px-12 py-7 sm:py-9">
+        <nav aria-label="Breadcrumb" className="mb-2.5">
           <ol className="flex flex-wrap items-center gap-2 text-xs font-medium text-white/90">
             <li>
               <AppLink
@@ -173,11 +179,11 @@ export function InnerPageBanner({
           </ol>
         </nav>
 
-        <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight leading-tight">
+        <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight leading-tight">
           {title}
         </h1>
         {subtitle && (
-          <p className="mt-3 text-sm sm:text-base text-white/85 max-w-2xl leading-relaxed">
+          <p className="mt-2 text-sm sm:text-[15px] text-white/85 max-w-2xl leading-relaxed">
             {subtitle}
           </p>
         )}

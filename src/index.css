@@ -75,9 +75,9 @@
 .ixh-hero-overlay {
   background: linear-gradient(
     90deg,
-    rgba(23, 54, 93, 0.94) 0%,
-    rgba(23, 54, 93, 0.78) 58%,
-    rgba(23, 54, 93, 0.45) 100%
+    rgba(23, 54, 93, 0.88) 0%,
+    rgba(23, 54, 93, 0.58) 52%,
+    rgba(23, 54, 93, 0.24) 100%
   );
 }
 
@@ -420,4 +420,377 @@
     animation: none !important;
   }
 }
+
+/* =========================================================
+   Tipografi editorial bersama: Editor TipTap & Artikel Publik
+   ========================================================= */
+.ixh-prose {
+  font-family: var(--font-newsreader);
+  font-size: 1.125rem;
+  line-height: 1.75;
+  color: #334155;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+@media (min-width: 768px) {
+  .ixh-prose {
+    font-size: 1.1875rem;
+  }
+}
+
+.ixh-prose::after {
+  content: "";
+  display: table;
+  clear: both;
+}
+
+.ixh-prose > :first-child {
+  margin-top: 0;
+}
+
+.ixh-prose > :last-child {
+  margin-bottom: 0;
+}
+
+.ixh-prose p {
+  margin-top: 0;
+  margin-bottom: 1.1em;
+}
+
+.ixh-prose h1,
+.ixh-prose h2,
+.ixh-prose h3,
+.ixh-prose h4 {
+  font-family: var(--font-sans);
+  color: #17365d;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  scroll-margin-top: 6.5rem;
+  clear: both;
+}
+
+.ixh-prose h1 {
+  font-size: 1.75rem;
+  margin-top: 2em;
+  margin-bottom: 0.65em;
+}
+
+.ixh-prose h2 {
+  font-size: 1.5rem;
+  margin-top: 1.9em;
+  margin-bottom: 0.6em;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.ixh-prose h3 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-top: 1.6em;
+  margin-bottom: 0.5em;
+}
+
+.ixh-prose h4 {
+  font-size: 1.075rem;
+  font-weight: 700;
+  margin-top: 1.4em;
+  margin-bottom: 0.45em;
+}
+
+.ixh-prose a {
+  color: #245a92;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  font-weight: 500;
+}
+
+.ixh-prose a:hover {
+  color: #17365d;
+}
+
+.ixh-prose strong {
+  color: #0f2542;
+  font-weight: 700;
+}
+
+.ixh-prose mark {
+  border-radius: 3px;
+  padding: 0.05em 0.25em;
+  color: #0f172a;
+}
+
+.ixh-prose ul {
+  list-style-type: disc;
+  padding-left: 1.5rem;
+  margin: 0 0 1.15em 0;
+}
+
+.ixh-prose ol {
+  list-style-type: decimal;
+  padding-left: 1.5rem;
+  margin: 0 0 1.15em 0;
+}
+
+.ixh-prose li {
+  margin-bottom: 0.4em;
+}
+
+.ixh-prose li > p {
+  margin-bottom: 0.35em;
+}
+
+.ixh-prose ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0.25rem;
+}
+
+.ixh-prose ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.ixh-prose ul[data-type="taskList"] li > label {
+  flex: 0 0 auto;
+  margin-top: 0.32em;
+  user-select: none;
+}
+
+.ixh-prose ul[data-type="taskList"] li > label input[type="checkbox"] {
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: #17365d;
+}
+
+.ixh-prose ul[data-type="taskList"] li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ixh-prose blockquote {
+  margin: 1.5em 0;
+  padding: 1rem 1.25rem;
+  border-left: 4px solid #f5a31a;
+  background-color: #eaf1f8;
+  border-radius: 0 12px 12px 0;
+  font-family: var(--font-garamond);
+  font-size: 1.25rem;
+  line-height: 1.65;
+  color: #17365d;
+  font-style: italic;
+}
+
+.ixh-prose blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.ixh-prose :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  background-color: #eaf1f8;
+  color: #0f2542;
+  padding: 0.14em 0.4em;
+  border-radius: 6px;
+}
+
+.ixh-prose pre {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.65;
+  background-color: #0f2542;
+  color: #f1f5f9;
+  padding: 1.1rem 1.25rem;
+  border-radius: 12px;
+  overflow-x: auto;
+  margin: 1.5em 0;
+  clear: both;
+}
+
+.ixh-prose pre code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
+}
+
+/* Token highlight blok kode (kontras tinggi, tanpa glow) */
+.ixh-prose .hljs-comment,
+.ixh-prose .hljs-quote {
+  color: #94a3b8;
+  font-style: italic;
+}
+.ixh-prose .hljs-keyword,
+.ixh-prose .hljs-selector-tag,
+.ixh-prose .hljs-built_in {
+  color: #fbbf24;
+}
+.ixh-prose .hljs-string,
+.ixh-prose .hljs-attr,
+.ixh-prose .hljs-template-tag {
+  color: #86efac;
+}
+.ixh-prose .hljs-number,
+.ixh-prose .hljs-literal,
+.ixh-prose .hljs-type {
+  color: #93c5fd;
+}
+.ixh-prose .hljs-title,
+.ixh-prose .hljs-function,
+.ixh-prose .hljs-name {
+  color: #fde68a;
+}
+
+.ixh-prose hr {
+  border: 0;
+  border-top: 2px solid #e2e8f0;
+  margin: 2em 0;
+  clear: both;
+}
+
+.ixh-table-wrap,
+.ixh-prose .tableWrapper {
+  width: 100%;
+  overflow-x: auto;
+  margin: 1.5em 0;
+  -webkit-overflow-scrolling: touch;
+  clear: both;
+}
+
+.ixh-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-sans);
+  font-size: 0.925rem;
+  line-height: 1.5;
+  min-width: 420px;
+}
+
+.ixh-prose th,
+.ixh-prose td {
+  border: 1px solid #cbd5e1;
+  padding: 0.6rem 0.85rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.ixh-prose th {
+  background-color: #eaf1f8;
+  color: #17365d;
+  font-weight: 700;
+}
+
+.ixh-prose td p,
+.ixh-prose th p {
+  margin-bottom: 0.25rem;
+}
+
+.ixh-prose td p:last-child,
+.ixh-prose th p:last-child {
+  margin-bottom: 0;
+}
+
+.ixh-prose .selectedCell {
+  background-color: rgba(57, 120, 185, 0.16);
+}
+
+/* Gambar dalam artikel: penuh di layar sempit, dukung float rapi di >= 640px */
+.ixh-figure {
+  margin: 1.5rem 0;
+  width: 100%;
+  max-width: 100%;
+}
+
+.ixh-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+}
+
+.ixh-figure figcaption {
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: #475569;
+  margin-top: 0.55rem;
+}
+
+@media (max-width: 639px) {
+  .ixh-figure {
+    width: 100% !important;
+    float: none !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+}
+
+@media (min-width: 640px) {
+  .ixh-figure-full {
+    width: 100%;
+    clear: both;
+  }
+  .ixh-figure-center {
+    width: var(--ixh-fig-width, 75%);
+    margin-left: auto;
+    margin-right: auto;
+    clear: both;
+  }
+  .ixh-figure-left {
+    width: var(--ixh-fig-width, 50%);
+    float: left;
+    margin: 0.35rem 1.5rem 1rem 0;
+  }
+  .ixh-figure-right {
+    width: var(--ixh-fig-width, 50%);
+    float: right;
+    margin: 0.35rem 0 1rem 1.5rem;
+  }
+}
+
+/* TipTap editor placeholder & focus */
+.ProseMirror:focus {
+  outline: none;
+}
+
+.ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: #94a3b8;
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* Scrollbar tipis untuk toolbar seluler */
+.ixh-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.ixh-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .ixh-prose {
+    font-size: 11.5pt !important;
+    line-height: 1.6 !important;
+    max-width: 100% !important;
+  }
+  .ixh-prose a::after {
+    content: "";
+  }
+  .ixh-prose pre {
+    background: #f8fafc !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    white-space: pre-wrap !important;
+  }
+}
+
 

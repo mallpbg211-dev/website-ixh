@@ -1,0 +1,15 @@
+node_modules
+dist
+docs
+content
+backups
+.backup
+public/uploads
+public/demo
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+*.log
+*.map

@@ -89,7 +89,7 @@ export function GuestbookFormCard({ compact = false, onSubmitted }: GuestbookFor
   };
 
   return (
-    <div className="relative overflow-hidden rounded-[28px] bg-[#F5A31A] p-7 sm:p-9 text-[#17365D] ixh-shadow-card">
+    <div className="relative overflow-hidden rounded-[28px] bg-[#0F2542] p-7 sm:p-9 text-white ixh-shadow-card">
       {showConfetti && !prefersReduced && (
         <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
           {CONFETTI_SLOTS.map((cls, i) => (
@@ -97,10 +97,10 @@ export function GuestbookFormCard({ compact = false, onSubmitted }: GuestbookFor
           ))}
         </div>
       )}
-      <h3 className="text-2xl font-extrabold text-[#17365D] leading-tight">
+      <h3 className="text-2xl font-extrabold text-white leading-tight">
         Tulis Pesan di Buku Tamu
       </h3>
-      <p className="mt-2 text-sm text-[#17365D]/90 leading-relaxed">
+      <p className="mt-2 text-sm text-white/85 leading-relaxed">
         Tinggalkan kesan, doa, atau sapaan untuk kelas IX-H. Pesan akan ditinjau admin terlebih dahulu sebelum tampil ke publik.
       </p>
 
@@ -119,8 +119,8 @@ export function GuestbookFormCard({ compact = false, onSubmitted }: GuestbookFor
 
         <div className={compact ? 'space-y-4' : 'grid grid-cols-1 sm:grid-cols-2 gap-4'}>
           <div>
-            <label htmlFor="gb-name" className="block text-xs font-bold uppercase tracking-wider mb-1.5">
-              Nama Lengkap *
+            <label htmlFor="gb-name" className="block text-[13px] font-semibold text-white/95 tracking-[0.02em] mb-1.5">
+              Nama lengkap *
             </label>
             <input
               id="gb-name"
@@ -131,13 +131,13 @@ export function GuestbookFormCard({ compact = false, onSubmitted }: GuestbookFor
               value={senderName}
               onChange={(e) => setSenderName(e.target.value)}
               placeholder="Contoh: Alumni IX-H / Orang Tua"
-              className="w-full rounded-2xl bg-white px-4 py-3 text-sm text-[#17365D] placeholder:text-slate-600 border border-[#17365D]/15 focus-visible:outline-2 focus-visible:outline-[#17365D]"
+              className="w-full min-h-[44px] rounded-2xl bg-white px-4 py-3 text-sm text-[#0F2542] placeholder:text-slate-500 border border-white/25 focus-visible:outline-2 focus-visible:outline-[#F5A31A]"
             />
           </div>
 
           <div>
-            <label htmlFor="gb-role" className="block text-xs font-bold uppercase tracking-wider mb-1.5">
-              Peran / Asal (Opsional)
+            <label htmlFor="gb-role" className="block text-[13px] font-semibold text-white/95 tracking-[0.02em] mb-1.5">
+              Peran atau asal (opsional)
             </label>
             <input
               id="gb-role"
@@ -145,14 +145,14 @@ export function GuestbookFormCard({ compact = false, onSubmitted }: GuestbookFor
               value={senderRole}
               onChange={(e) => setSenderRole(e.target.value)}
               placeholder="Contoh: Siswa, Guru, Alumni"
-              className="w-full rounded-2xl bg-white px-4 py-3 text-sm text-[#17365D] placeholder:text-slate-600 border border-[#17365D]/15 focus-visible:outline-2 focus-visible:outline-[#17365D]"
+              className="w-full min-h-[44px] rounded-2xl bg-white px-4 py-3 text-sm text-[#0F2542] placeholder:text-slate-500 border border-white/25 focus-visible:outline-2 focus-visible:outline-[#F5A31A]"
             />
           </div>
         </div>
 
         <div>
-          <label htmlFor="gb-message" className="block text-xs font-bold uppercase tracking-wider mb-1.5">
-            Pesan atau Kesan *
+          <label htmlFor="gb-message" className="block text-[13px] font-semibold text-white/95 tracking-[0.02em] mb-1.5">
+            Pesan atau kesan *
           </label>
           <textarea
             id="gb-message"
@@ -163,7 +163,7 @@ export function GuestbookFormCard({ compact = false, onSubmitted }: GuestbookFor
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Tulis pesan positif atau kenangan bersama IX-H..."
-            className="w-full rounded-2xl bg-white px-4 py-3 text-sm text-[#17365D] placeholder:text-slate-600 border border-[#17365D]/15 focus-visible:outline-2 focus-visible:outline-[#17365D] resize-y"
+            className="w-full rounded-2xl bg-white px-4 py-3 text-sm text-[#0F2542] placeholder:text-slate-500 border border-white/25 focus-visible:outline-2 focus-visible:outline-[#F5A31A] resize-y"
           />
         </div>
 
@@ -171,7 +171,7 @@ export function GuestbookFormCard({ compact = false, onSubmitted }: GuestbookFor
           <div
             id="gb-form-error"
             role="alert"
-            className="rounded-2xl bg-[#17365D] text-white px-4 py-3 text-xs font-medium"
+            className="rounded-2xl bg-red-950/90 border border-red-300/50 text-red-100 px-4 py-3 text-sm font-medium"
           >
             {error}
           </div>
@@ -180,7 +180,7 @@ export function GuestbookFormCard({ compact = false, onSubmitted }: GuestbookFor
         {successMessage && (
           <div
             role="status"
-            className="rounded-2xl bg-white text-[#17365D] px-4 py-3 text-xs font-semibold flex items-center gap-2.5"
+            className="rounded-2xl bg-[#EAF1F8] text-[#17365D] px-4 py-3 text-sm font-semibold flex items-center gap-2.5"
           >
             <svg
               viewBox="0 0 24 24"
@@ -202,7 +202,7 @@ export function GuestbookFormCard({ compact = false, onSubmitted }: GuestbookFor
         <div className="pt-1">
           <PillButton
             type="submit"
-            variant="navy"
+            variant="amber"
             disabled={submitting}
             showArrow={false}
             className="w-full sm:w-auto"

@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 interface BrandMarkProps {
   variant?: 'light' | 'dark';
   compact?: boolean;
+  size?: 'header' | 'footer' | 'compact';
   className?: string;
 }
 
@@ -32,8 +33,15 @@ const LOGO_ASSETS = {
 export const DEFAULT_HERO_CEREMONY_IMAGE =
   '/assets/aistudio/AABkmLe6JqpR6Jzc8elL4IbUs1udG1orE-KMjkbobPULcltkO7su-ntPakjaKff_tDxRJRXjzCJ0ChV5TeyaROkp5yI48eluRxzPUPW9rgI5japKawemUj_yv_zFVp45i7h4KEtx_1KZs0_736c3524.jpg';
 
-export function BrandMark({ variant = 'light', compact = false, className = '' }: BrandMarkProps) {
-  const asset = compact
+export function BrandMark({
+  variant = 'light',
+  compact = false,
+  size,
+  className = '',
+}: BrandMarkProps) {
+  const isCompact = compact || size === 'compact';
+  const effectiveSize = size ?? (compact ? 'compact' : 'header');
+  const asset = isCompact
     ? variant === 'dark'
       ? LOGO_ASSETS.markDark
       : LOGO_ASSETS.markLight
@@ -41,22 +49,29 @@ export function BrandMark({ variant = 'light', compact = false, className = '' }
       ? LOGO_ASSETS.fullDark
       : LOGO_ASSETS.fullLight;
 
+  const sizeClass =
+    effectiveSize === 'compact'
+      ? 'h-9 w-auto object-contain'
+      : effectiveSize === 'footer'
+        ? 'h-16 w-auto object-contain'
+        : 'h-11 sm:h-14 w-auto object-contain';
+
   return (
     <span className={`inline-flex items-center select-none ${className}`}>
       <picture>
         <source
           type="image/webp"
-          srcSet={`${asset.webp256} 256w, ${asset.webp512} 512w`}
-          sizes={compact ? '56px' : '160px'}
+          srcSet={`${asset.webp512} 512w, ${asset.webp256} 256w`}
+          sizes={effectiveSize === 'compact' ? '72px' : effectiveSize === 'footer' ? '220px' : '192px'}
         />
         <img
           src={asset.png}
           alt="Logo resmi kelas IX-H SMPN 1 Bojongsari"
           width={1200}
-          height={compact ? 865 : 1151}
+          height={isCompact ? 865 : 1151}
           decoding="async"
           referrerPolicy="no-referrer"
-          className={compact ? 'h-9 w-auto object-contain' : 'h-12 sm:h-13 w-auto object-contain'}
+          className={sizeClass}
         />
       </picture>
     </span>

@@ -200,7 +200,7 @@ export function MottoSwap({
   if (parsed.isEmpty) return null;
 
   const basePrefixColor = variant === 'dark' ? 'text-white' : 'text-[#17365D]';
-  const baseSuffixColor = variant === 'dark' ? 'text-[#F5A31A]' : 'text-[#9A5500]';
+  const baseSuffixColor = variant === 'dark' ? 'text-[#F5A31A]' : 'text-[#245A92]';
   const prefixColorClass = inverted ? baseSuffixColor : basePrefixColor;
   const suffixColorClass = inverted ? basePrefixColor : baseSuffixColor;
 
@@ -247,7 +247,7 @@ export function MottoSwap({
       {/* Cadangan ruang agar bebas layout shift saat mengetik dan berganti sufiks */}
       <span
         aria-hidden="true"
-        className="col-start-1 row-start-1 invisible pointer-events-none select-none min-h-[2.25em] sm:min-h-[1.2em]"
+        className="col-start-1 row-start-1 invisible pointer-events-none select-none"
       >
         {parsed.longestLine}
         <span className="inline-block w-[3px] ml-1" />

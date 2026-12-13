@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Archive,
   ArrowDown,
@@ -6,7 +6,6 @@ import {
   ArrowUp,
   Calendar,
   Check,
-  CheckCircle2,
   Copy,
   ExternalLink,
   FileText,
@@ -15,6 +14,7 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  Menu,
   MessageSquare,
   Plus,
   Settings,
@@ -22,8 +22,11 @@ import {
   Trash2,
   Upload,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
+import { Toaster, toast } from 'sonner';
+import { createEmptyTipTapDoc, isoToWibInputValue, toWibIsoString } from '../../lib/articleDoc';
 import {
   buildTree,
   formatIndonesianDate,
@@ -42,7 +45,29 @@ import type {
   StudentRecord,
 } from '../../lib/types';
 import { BrandMark } from '../BrandMark';
-import { ArticleEditorModal } from './ArticleEditorModal';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '../ui/alert-dialog';
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from '../ui/sheet';
+import { AdminSettingsPanel } from './AdminSettingsPanel';
+import { StudentsManager } from './StudentsManager';
+
+const LazyArticleEditorModal = lazy(() =>
+  import('./ArticleEditorModal').then((m) => ({ default: m.ArticleEditorModal })),
+);
 
 type AdminTab =
   | 'dashboard'
@@ -68,12 +93,21 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
 
   const [dashboard, setDashboard] = useState<AdminDashboardPayload | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+
   const [articleFilter, setArticleFilter] = useState<'all' | 'berita' | 'pengumuman' | 'draft' | 'archived'>('all');
   const [editingArticle, setEditingArticle] = useState<ArticleRecord | null>(null);
-  const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: 'article' | 'event' | 'gallery' | 'guestbook';
+    id: string;
+    label: string;
+  } | null>(null);
+  const [deletingItem, setDeletingItem] = useState(false);
 
   const [studentRows, setStudentRows] = useState<StudentRecord[]>([]);
+  const [studentsUpdatedAt, setStudentsUpdatedAt] = useState<string | undefined>(undefined);
   const [structureRows, setStructureRows] = useState<ClassOfficerRecord[]>([]);
   const [settingsForm, setSettingsForm] = useState<SiteSettings | null>(null);
 
@@ -109,6 +143,7 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
     const json = (await res.json()) as AdminDashboardPayload;
     setDashboard(json);
     setStudentRows(json.students);
+    setStudentsUpdatedAt(json.studentsUpdatedAt);
     setStructureRows(json.structure);
     setSettingsForm(json.settings);
   }, []);
@@ -143,14 +178,25 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
     const res = await fetch(url, { ...init, headers });
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
-      throw new Error(String(json.error || 'Permintaan admin gagal.'));
+      const err = new Error(String(json.error || 'Permintaan admin gagal.')) as Error & {
+        status?: number;
+        payload?: Record<string, unknown>;
+      };
+      err.status = res.status;
+      err.payload = json;
+      throw err;
     }
     return json;
   };
 
+  const notifyError = (msg: string) => {
+    setErrorBanner(msg);
+    toast.error(msg);
+  };
+
   const notifySuccess = (msg: string) => {
     setErrorBanner(null);
-    setStatusBanner(msg);
+    toast.success(msg);
     onPublicDataChanged();
     void loadDashboard();
   };
@@ -196,20 +242,51 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
     setCsrfToken('');
   };
 
+  const uploadMediaFast = async (
+    file: File,
+    altText: string,
+    credit: string,
+    overrideDataUrl?: string,
+    overrideFilename?: string,
+  ): Promise<MediaAsset> => {
+    const dataUrl =
+      overrideDataUrl ||
+      (await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Gagal membaca berkas gambar.'));
+        reader.readAsDataURL(file);
+      }));
+    const res = await adminFetch('/api/admin/media', {
+      method: 'POST',
+      body: JSON.stringify({
+        filename: overrideFilename || file.name,
+        dataUrl,
+        altText,
+        credit,
+      }),
+    });
+    return res.asset as MediaAsset;
+  };
+
   const uploadMediaFile = async (file: File, altText: string, credit: string): Promise<MediaAsset> => {
+    const asset = await uploadMediaFast(file, altText, credit);
+    await loadDashboard();
+    return asset;
+  };
+
+  const uploadFileToServer = async (file: File): Promise<MediaAsset> => {
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('Gagal membaca berkas gambar.'));
+      reader.onerror = () => reject(new Error('Gagal membaca berkas dokumen.'));
       reader.readAsDataURL(file);
     });
-    const res = await adminFetch('/api/admin/media', {
+    const res = await adminFetch('/api/admin/files', {
       method: 'POST',
       body: JSON.stringify({
         filename: file.name,
         dataUrl,
-        altText,
-        credit,
       }),
     });
     await loadDashboard();
@@ -218,7 +295,7 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
 
   const openNewArticle = () => {
     if (!dashboard) return;
-    const nowIso = new Date().toISOString();
+    const nowWib = toWibIsoString(isoToWibInputValue(new Date().toISOString()));
     setEditingArticle({
       id: '',
       kind: 'berita',
@@ -227,19 +304,22 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
       excerpt: '',
       category: 'Kegiatan Sekolah',
       author: 'Tim Redaksi IX-H',
+      authorName: 'Tim Redaksi IX-H',
+      editorName: '',
+      photographer: '',
+      tags: [],
+      readingMinutes: 1,
       status: 'draft',
-      publishedAt: nowIso,
-      updatedAt: nowIso,
+      publishedAt: nowWib,
+      updatedAt: nowWib,
       featured: true,
       featuredImage: '',
       featuredImageAlt: '',
-      blocks: [
-        {
-          id: `blk-${Date.now()}`,
-          type: 'paragraph',
-          text: '',
-        },
-      ],
+      featuredImageCaption: '',
+      featuredImageCredit: '',
+      blocks: [],
+      body: createEmptyTipTapDoc(),
+      bodyVersion: 2,
       seo: {
         seoTitle: '',
         metaDescription: '',
@@ -278,9 +358,29 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
     notifySuccess(`Artikel diduplikasi sebagai draft.`);
   };
 
-  const handleDeleteArticle = async (article: ArticleRecord) => {
-    await adminFetch(`/api/admin/articles/${article.id}`, { method: 'DELETE' });
-    notifySuccess(`Artikel "${article.title}" dihapus.`);
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return;
+    setDeletingItem(true);
+    try {
+      if (pendingDelete.kind === 'article') {
+        await adminFetch(`/api/admin/articles/${pendingDelete.id}`, { method: 'DELETE' });
+        notifySuccess(`Artikel "${pendingDelete.label}" dihapus.`);
+      } else if (pendingDelete.kind === 'event') {
+        await adminFetch(`/api/admin/events/${pendingDelete.id}`, { method: 'DELETE' });
+        notifySuccess(`Agenda "${pendingDelete.label}" dihapus.`);
+      } else if (pendingDelete.kind === 'gallery') {
+        await adminFetch(`/api/admin/gallery/${pendingDelete.id}`, { method: 'DELETE' });
+        notifySuccess(`Foto galeri "${pendingDelete.label}" dihapus.`);
+      } else if (pendingDelete.kind === 'guestbook') {
+        await adminFetch(`/api/admin/guestbook/${pendingDelete.id}`, { method: 'DELETE' });
+        notifySuccess(`Pesan dari "${pendingDelete.label}" dihapus.`);
+      }
+      setPendingDelete(null);
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : 'Gagal menghapus data.');
+    } finally {
+      setDeletingItem(false);
+    }
   };
 
   const handleToggleArchiveArticle = async (article: ArticleRecord) => {
@@ -317,15 +417,62 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
     notifySuccess('Agenda baru berhasil diterbitkan.');
   };
 
-  const handleSaveStudents = async () => {
+  const handleSaveStudents = async (rowsToSave: StudentRecord[] = studentRows, customMsg?: string) => {
     try {
-      await adminFetch('/api/admin/students', {
+      const json = await adminFetch('/api/admin/students', {
         method: 'PUT',
-        body: JSON.stringify({ students: studentRows }),
+        body: JSON.stringify({
+          students: rowsToSave,
+          expectedUpdatedAt: studentsUpdatedAt,
+        }),
       });
-      notifySuccess('Daftar 32 siswa berhasil disimpan.');
+      if (typeof json.updatedAt === 'string') {
+        setStudentsUpdatedAt(json.updatedAt);
+      }
+      notifySuccess(customMsg || 'Daftar 32 siswa berhasil disimpan.');
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Gagal menyimpan daftar siswa.');
+      const apiErr = err as Error & { status?: number; payload?: Record<string, unknown> };
+      if (apiErr.status === 409 && Array.isArray(apiErr.payload?.students)) {
+        setStudentRows(apiErr.payload.students as StudentRecord[]);
+        if (typeof apiErr.payload.currentUpdatedAt === 'string') {
+          setStudentsUpdatedAt(apiErr.payload.currentUpdatedAt);
+        }
+      }
+      notifyError(err instanceof Error ? err.message : 'Gagal menyimpan daftar siswa.');
+      throw err;
+    }
+  };
+
+  const handlePatchStudent = async (
+    studentId: string,
+    patch: Partial<StudentRecord>,
+    customMsg?: string,
+  ) => {
+    try {
+      const json = await adminFetch(`/api/admin/students/${encodeURIComponent(studentId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          student: patch,
+          expectedUpdatedAt: studentsUpdatedAt,
+        }),
+      });
+      if (Array.isArray(json.students)) {
+        setStudentRows(json.students as StudentRecord[]);
+      }
+      if (typeof json.updatedAt === 'string') {
+        setStudentsUpdatedAt(json.updatedAt);
+      }
+      notifySuccess(customMsg || 'Data siswa berhasil diperbarui.');
+    } catch (err) {
+      const apiErr = err as Error & { status?: number; payload?: Record<string, unknown> };
+      if (apiErr.status === 409 && Array.isArray(apiErr.payload?.students)) {
+        setStudentRows(apiErr.payload.students as StudentRecord[]);
+        if (typeof apiErr.payload.currentUpdatedAt === 'string') {
+          setStudentsUpdatedAt(apiErr.payload.currentUpdatedAt);
+        }
+      }
+      notifyError(err instanceof Error ? err.message : 'Gagal memperbarui data siswa.');
+      throw err;
     }
   };
 
@@ -503,78 +650,157 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
     return true;
   });
 
+  const navItems: Array<{ id: AdminTab; label: string; icon: React.ReactNode }> = [
+    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={17} /> },
+    { id: 'articles', label: 'Berita & Pengumuman', icon: <FileText size={17} /> },
+    { id: 'events', label: 'Agenda & Acara', icon: <Calendar size={17} /> },
+    { id: 'students', label: 'Direktori 32 Siswa', icon: <Users size={17} /> },
+    { id: 'structure', label: 'Struktur Kelas', icon: <Shield size={17} /> },
+    { id: 'gallery', label: 'Galeri & Media', icon: <Images size={17} /> },
+    {
+      id: 'guestbook',
+      label: `Buku Tamu (${dashboard.counts.pendingGuestbook})`,
+      icon: <MessageSquare size={17} />,
+    },
+    { id: 'seo', label: 'SEO & Search Console', icon: <Globe size={17} /> },
+    { id: 'settings', label: 'Pengaturan Situs', icon: <Settings size={17} /> },
+  ];
+
+  const activeNavItem = navItems.find((item) => item.id === activeTab) ?? navItems[0];
+
+  const selectTab = (tabId: AdminTab) => {
+    setActiveTab(tabId);
+    setMobileNavOpen(false);
+  };
+
+  const renderSidebarContent = (isDrawer = false) => (
+    <div className="flex flex-col justify-between h-full">
+      <div>
+        <div className="flex items-center justify-between pb-4 border-b border-white/10">
+          <BrandMark variant="dark" />
+          {isDrawer && (
+            <SheetClose asChild>
+              <button
+                type="button"
+                aria-label="Tutup menu admin"
+                className="rounded-xl p-2 text-white/85 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-[#F5A31A] cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </SheetClose>
+          )}
+        </div>
+        <p className="mt-3 font-mono text-[11px] text-white/65">
+          Admin: {adminUser}
+        </p>
+
+        <nav
+          aria-label={isDrawer ? 'Menu CMS Admin Mobile' : 'Menu CMS Admin'}
+          className="mt-5 space-y-1"
+        >
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => selectTab(item.id)}
+              aria-current={activeTab === item.id ? 'page' : undefined}
+              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                activeTab === item.id
+                  ? 'bg-[#F5A31A] text-[#17365D]'
+                  : 'text-white/85 hover:bg-white/10'
+              }`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
+
+      <div className="mt-8 pt-5 border-t border-white/10 space-y-2">
+        <AppLink
+          href="/"
+          className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-white/10 hover:bg-white/20 text-white"
+        >
+          <ExternalLink size={15} /> Lihat Situs Publik
+        </AppLink>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-white/75 hover:bg-white/10 cursor-pointer"
+        >
+          <LogOut size={15} /> Keluar
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-screen bg-[#EAF1F8] flex flex-col lg:flex-row">
-      {/* Sidebar */}
-      <aside className="w-full lg:w-64 bg-[#17365D] text-white p-5 flex flex-col justify-between shrink-0">
-        <div>
-          <div className="flex items-center justify-between pb-5 border-b border-white/10">
-            <BrandMark variant="dark" />
-          </div>
-          <p className="mt-3 font-mono text-[11px] text-white/65">
-            Admin: {adminUser}
-          </p>
+      <Toaster position="bottom-right" richColors closeButton />
 
-          <nav aria-label="Menu CMS Admin" className="mt-6 space-y-1">
-            {[
-              { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={17} /> },
-              { id: 'articles', label: 'Berita & Pengumuman', icon: <FileText size={17} /> },
-              { id: 'events', label: 'Agenda & Acara', icon: <Calendar size={17} /> },
-              { id: 'students', label: 'Direktori 32 Siswa', icon: <Users size={17} /> },
-              { id: 'structure', label: 'Struktur Kelas', icon: <Shield size={17} /> },
-              { id: 'gallery', label: 'Galeri & Media', icon: <Images size={17} /> },
-              {
-                id: 'guestbook',
-                label: `Buku Tamu (${dashboard.counts.pendingGuestbook})`,
-                icon: <MessageSquare size={17} />,
-              },
-              { id: 'seo', label: 'SEO & Search Console', icon: <Globe size={17} /> },
-              { id: 'settings', label: 'Pengaturan Situs', icon: <Settings size={17} /> },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id as AdminTab)}
-                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
-                  activeTab === item.id
-                    ? 'bg-[#F5A31A] text-[#17365D]'
-                    : 'text-white/85 hover:bg-white/10'
-                }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </nav>
-        </div>
-
-        <div className="mt-8 pt-5 border-t border-white/10 space-y-2">
-          <AppLink
-            href="/"
-            className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-white/10 hover:bg-white/20 text-white"
-          >
-            <ExternalLink size={15} /> Lihat Situs Publik
-          </AppLink>
+      {/* Mobile Top Bar (< lg) — ringkas, tidak mendorong konten ke bawah */}
+      <header className="lg:hidden sticky top-0 z-30 bg-[#17365D] text-white px-4 py-3 flex items-center justify-between gap-3 border-b border-white/10 shadow-sm">
+        <div className="flex items-center gap-3 min-w-0">
           <button
+            ref={mobileMenuBtnRef}
             type="button"
-            onClick={handleLogout}
-            className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-white/75 hover:bg-white/10 cursor-pointer"
+            onClick={() => setMobileNavOpen(true)}
+            aria-expanded={mobileNavOpen}
+            aria-controls="admin-mobile-drawer"
+            aria-label="Buka menu navigasi admin"
+            className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F5A31A]"
           >
-            <LogOut size={15} /> Keluar
+            <Menu size={20} />
           </button>
+          <div className="min-w-0">
+            <p className="text-[11px] font-mono text-[#F5A31A] uppercase tracking-wider leading-none">
+              CMS IX-H
+            </p>
+            <p className="text-sm font-bold text-white truncate mt-0.5">
+              {activeNavItem.label}
+            </p>
+          </div>
         </div>
+
+        <AppLink
+          href="/"
+          className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs font-bold text-white shrink-0"
+        >
+          <ExternalLink size={13} />
+          <span>Situs</span>
+        </AppLink>
+      </header>
+
+      {/* Mobile Navigation Drawer/Sheet (Radix Dialog-backed focus trap, Escape, inert background & focus restore) */}
+      <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+        <SheetContent
+          id="admin-mobile-drawer"
+          side="left"
+          aria-label="Navigasi Panel Admin"
+          onCloseAutoFocus={(e) => {
+            if (mobileMenuBtnRef.current) {
+              e.preventDefault();
+              mobileMenuBtnRef.current.focus();
+            }
+          }}
+          className="lg:hidden"
+        >
+          <SheetTitle className="sr-only">Navigasi Panel Admin</SheetTitle>
+          <SheetDescription className="sr-only">
+            Pilih modul manajemen konten website kelas IX-H atau keluar dari panel admin.
+          </SheetDescription>
+          {renderSidebarContent(true)}
+        </SheetContent>
+      </Sheet>
+
+      {/* Desktop Sidebar (>= lg) */}
+      <aside className="hidden lg:flex lg:flex-col w-64 bg-[#17365D] text-white p-5 shrink-0 lg:sticky lg:top-0 lg:h-screen overflow-y-auto">
+        {renderSidebarContent(false)}
       </aside>
 
       {/* Main Workspace */}
-      <main className="flex-1 p-6 lg:p-10 overflow-y-auto">
-        {statusBanner && (
-          <div role="status" className="mb-6 rounded-2xl bg-emerald-50 border border-emerald-200 px-5 py-3.5 text-sm font-semibold text-emerald-900 flex items-center justify-between">
-            <span>{statusBanner}</span>
-            <button type="button" onClick={() => setStatusBanner(null)} className="text-xs underline cursor-pointer">
-              Tutup
-            </button>
-          </div>
-        )}
+      <main className="flex-1 p-4 sm:p-6 lg:p-10 overflow-y-auto">
         {errorBanner && (
           <div role="alert" className="mb-6 rounded-2xl bg-red-50 border border-red-200 px-5 py-3.5 text-sm font-semibold text-red-800 flex items-center justify-between">
             <span>{errorBanner}</span>
@@ -751,7 +977,9 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteArticle(art)}
+                          onClick={() =>
+                            setPendingDelete({ kind: 'article', id: art.id, label: art.title })
+                          }
                           aria-label={`Hapus ${art.title}`}
                           className="rounded-full bg-red-50 text-red-700 px-3 py-2 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
@@ -823,10 +1051,9 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
                     </div>
                     <button
                       type="button"
-                      onClick={async () => {
-                        await adminFetch(`/api/admin/events/${ev.id}`, { method: 'DELETE' });
-                        notifySuccess('Agenda dihapus.');
-                      }}
+                      onClick={() =>
+                        setPendingDelete({ kind: 'event', id: ev.id, label: ev.title })
+                      }
                       className="text-xs font-bold text-red-600 hover:underline cursor-pointer"
                     >
                       Hapus
@@ -840,126 +1067,15 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
 
         {/* STUDENTS 32 ROSTER TAB */}
         {activeTab === 'students' && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h1 className="text-2xl font-extrabold text-[#17365D]">
-                  Direktori 32 Siswa IX-H
-                </h1>
-                <p className="text-xs text-slate-600 mt-1">
-                  Foto tampil secara default jika terisi. Gunakan saklar darurat jika ada keberatan publikasi foto. Jangan masukkan NIS, tanggal lahir, nomor pribadi, atau alamat rumah.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleSaveStudents}
-                className="rounded-full bg-[#F5A31A] text-[#17365D] px-6 py-3 text-xs font-bold uppercase tracking-wider cursor-pointer"
-              >
-                Simpan 32 Data Siswa
-              </button>
-            </div>
-
-            <div className="rounded-3xl bg-white p-6 ixh-shadow-card space-y-4">
-              {studentRows.map((stu, idx) => (
-                <div
-                  key={stu.id}
-                  className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start py-3.5 border-b border-slate-100 last:border-0"
-                >
-                  <div className="md:col-span-1 pt-2 font-mono text-xs font-bold text-[#3978B9]">
-                    #{String(stu.number).padStart(2, '0')}
-                  </div>
-                  <div className="md:col-span-4 space-y-2">
-                    <input
-                      type="text"
-                      value={stu.name}
-                      onChange={(e) => {
-                        const next = [...studentRows];
-                        next[idx] = { ...stu, name: e.target.value };
-                        setStudentRows(next);
-                      }}
-                      placeholder="Nama lengkap siswa"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold"
-                    />
-                    <input
-                      type="text"
-                      value={stu.bio ?? ''}
-                      onChange={(e) => {
-                        const next = [...studentRows];
-                        next[idx] = { ...stu, bio: e.target.value };
-                        setStudentRows(next);
-                      }}
-                      placeholder="Bio singkat atau cita-cita (opsional)"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs text-slate-600"
-                    />
-                  </div>
-                  <div className="md:col-span-4 space-y-2">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={stu.roleLabel ?? ''}
-                        onChange={(e) => {
-                          const next = [...studentRows];
-                          next[idx] = { ...stu, roleLabel: e.target.value };
-                          setStudentRows(next);
-                        }}
-                        placeholder="Peran (opsional)"
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={stu.instagramHandle ?? ''}
-                        onChange={(e) => {
-                          const next = [...studentRows];
-                          next[idx] = { ...stu, instagramHandle: e.target.value };
-                          setStudentRows(next);
-                        }}
-                        placeholder="Instagram @username (opsional)"
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono"
-                      />
-                    </div>
-                    <input
-                      type="text"
-                      value={stu.photoUrl ?? ''}
-                      onChange={(e) => {
-                        const next = [...studentRows];
-                        next[idx] = { ...stu, photoUrl: e.target.value };
-                        setStudentRows(next);
-                      }}
-                      placeholder="URL foto siswa (opsional, mis. /uploads/...)"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-mono"
-                    />
-                  </div>
-                  <div className="md:col-span-3 flex flex-col gap-2 pt-1">
-                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#17365D]">
-                      <input
-                        type="checkbox"
-                        checked={stu.published}
-                        onChange={(e) => {
-                          const next = [...studentRows];
-                          next[idx] = { ...stu, published: e.target.checked };
-                          setStudentRows(next);
-                        }}
-                      />
-                      <span>Publikasikan</span>
-                    </label>
-                    <label className="inline-flex items-start gap-2 text-xs text-amber-900">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5"
-                        checked={Boolean(stu.hidePhoto)}
-                        onChange={(e) => {
-                          const next = [...studentRows];
-                          next[idx] = { ...stu, hidePhoto: e.target.checked };
-                          setStudentRows(next);
-                        }}
-                      />
-                      <span>Sembunyikan foto (bila ada keberatan)</span>
-                    </label>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <StudentsManager
+            studentRows={studentRows}
+            onChangeStudents={setStudentRows}
+            onSaveStudents={handleSaveStudents}
+            onPatchStudent={handlePatchStudent}
+            onUploadMediaFast={uploadMediaFast}
+            onFinishBatchRefresh={loadDashboard}
+            onError={notifyError}
+          />
         )}
 
         {/* STRUCTURE TAB */}
@@ -1326,20 +1442,22 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
                 </label>
 
                 <div className="grid grid-cols-3 gap-3 pt-2">
-                  {dashboard.media.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        setGalUrl(m.url);
-                        setGalAlt(m.altText);
-                      }}
-                      className="rounded-xl overflow-hidden border border-slate-200 hover:border-[#F5A31A] text-left cursor-pointer"
-                    >
-                      <img src={m.url} alt={m.altText} className="w-full h-20 object-cover" />
-                      <p className="p-1.5 text-[10px] font-mono truncate">{m.filename}</p>
-                    </button>
-                  ))}
+                  {dashboard.media
+                    .filter((m) => m.kind !== 'file')
+                    .map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setGalUrl(m.url);
+                          setGalAlt(m.altText);
+                        }}
+                        className="rounded-xl overflow-hidden border border-slate-200 hover:border-[#F5A31A] text-left cursor-pointer"
+                      >
+                        <img src={m.thumbUrl || m.url} alt={m.altText} className="w-full h-20 object-cover" />
+                        <p className="p-1.5 text-xs font-mono truncate">{m.filename}</p>
+                      </button>
+                    ))}
                 </div>
               </div>
             </div>
@@ -1359,10 +1477,13 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
                       </div>
                       <button
                         type="button"
-                        onClick={async () => {
-                          await adminFetch(`/api/admin/gallery/${g.id}`, { method: 'DELETE' });
-                          notifySuccess('Foto galeri dihapus.');
-                        }}
+                        onClick={() =>
+                          setPendingDelete({
+                            kind: 'gallery',
+                            id: g.id,
+                            label: g.title || 'Foto galeri',
+                          })
+                        }
                         className="text-xs font-bold text-red-600 cursor-pointer"
                       >
                         Hapus
@@ -1431,10 +1552,13 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
                       )}
                       <button
                         type="button"
-                        onClick={async () => {
-                          await adminFetch(`/api/admin/guestbook/${msg.id}`, { method: 'DELETE' });
-                          notifySuccess('Pesan dihapus.');
-                        }}
+                        onClick={() =>
+                          setPendingDelete({
+                            kind: 'guestbook',
+                            id: msg.id,
+                            label: msg.senderName,
+                          })
+                        }
                         aria-label="Hapus pesan"
                         className="rounded-full bg-red-50 text-red-700 p-2 cursor-pointer"
                       >
@@ -1485,7 +1609,7 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
                 <h2 className="text-base font-extrabold text-[#17365D]">
                   Status Google Search Console
                 </h2>
-                <p className="text-xs font-bold uppercase text-[#9A5500]">
+                <p className="text-xs font-bold uppercase tracking-[0.06em] text-[#245A92]">
                   {dashboard.settings.searchConsoleConnected
                     ? 'Terhubung'
                     : 'Belum Terhubung (Mode Dokumentasi)'}
@@ -1508,136 +1632,72 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
 
         {/* SETTINGS TAB */}
         {activeTab === 'settings' && settingsForm && (
-          <form onSubmit={handleSaveSettings} className="space-y-6">
-            <div className="flex items-center justify-between gap-4">
-              <h1 className="text-2xl font-extrabold text-[#17365D]">Pengaturan Situs IX-H</h1>
-              <button
-                type="submit"
-                className="rounded-full bg-[#F5A31A] text-[#17365D] px-6 py-3 text-xs font-bold uppercase cursor-pointer"
-              >
-                Simpan Pengaturan
-              </button>
-            </div>
-
-            <div className="rounded-3xl bg-white p-6 ixh-shadow-card grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div>
-                <label className="block text-xs font-bold text-[#17365D] mb-1">Nama Sekolah</label>
-                <input
-                  type="text"
-                  value={settingsForm.schoolName}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, schoolName: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#17365D] mb-1">Wali Kelas</label>
-                <input
-                  type="text"
-                  value={settingsForm.homeroomTeacher}
-                  onChange={(e) =>
-                    setSettingsForm({ ...settingsForm, homeroomTeacher: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#17365D] mb-1">Email Kelas</label>
-                <input
-                  type="email"
-                  value={settingsForm.classEmail}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, classEmail: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#17365D] mb-1">Periode Akademik</label>
-                <input
-                  type="text"
-                  value={settingsForm.academicPeriod}
-                  onChange={(e) =>
-                    setSettingsForm({ ...settingsForm, academicPeriod: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="settings-class-start-date"
-                  className="block text-xs font-bold text-[#17365D] mb-1"
-                >
-                  Tanggal Mulai Kebersamaan Kelas (Opsional)
-                </label>
-                <input
-                  id="settings-class-start-date"
-                  type="date"
-                  value={settingsForm.classStartDate ?? ''}
-                  onChange={(e) =>
-                    setSettingsForm({ ...settingsForm, classStartDate: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-mono"
-                />
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Jika diisi, statistik &ldquo;Hari Bersama IX-H&rdquo; akan dihitung otomatis di beranda.
-                </p>
-              </div>
-              <div className="flex items-center pt-4">
-                <label className="inline-flex items-center gap-2.5 text-xs font-bold text-[#17365D]">
-                  <input
-                    type="checkbox"
-                    checked={settingsForm.mottoAnimationEnabled !== false}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, mottoAnimationEnabled: e.target.checked })
-                    }
-                  />
-                  <span>Aktifkan animasi ketik &amp; pergantian motto</span>
-                </label>
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-xs font-bold text-[#17365D] mb-1">Paragraf Intro Hero</label>
-                <textarea
-                  rows={2}
-                  value={settingsForm.heroIntro}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, heroIntro: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-xs font-bold text-[#17365D] mb-1">Visi Kelas</label>
-                <textarea
-                  rows={2}
-                  value={settingsForm.vision}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, vision: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="inline-flex items-center gap-2 text-xs font-bold text-[#17365D]">
-                  <input
-                    type="checkbox"
-                    checked={settingsForm.copyApproved}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, copyApproved: e.target.checked })
-                    }
-                  />
-                  <CheckCircle2 size={15} className="text-emerald-600" />
-                  <span>Teks draft Lampiran A telah disetujui final oleh pemilik kelas</span>
-                </label>
-              </div>
-            </div>
-          </form>
+          <AdminSettingsPanel
+            settingsForm={settingsForm}
+            onChangeSettings={setSettingsForm}
+            onSaveSettings={handleSaveSettings}
+            csrfToken={csrfToken}
+            onNotifySuccess={notifySuccess}
+            onNotifyError={notifyError}
+            onAfterRestore={() => {
+              onPublicDataChanged();
+              void loadDashboard();
+            }}
+          />
         )}
       </main>
 
+      <AlertDialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => {
+          if (!open && !deletingItem) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Konfirmasi Penghapusan</AlertDialogTitle>
+            <AlertDialogDescription>
+              Anda akan menghapus &ldquo;{pendingDelete?.label}&rdquo;. Tindakan ini tidak dapat dibatalkan setelah dijalankan.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingItem}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deletingItem}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmDelete();
+              }}
+            >
+              {deletingItem ? 'Menghapus...' : 'Ya, Hapus'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {editingArticle && (
-        <ArticleEditorModal
-          initialArticle={editingArticle}
-          allArticles={dashboard.articles}
-          siteOrigin={dashboard.settings.siteOrigin}
-          mediaLibrary={dashboard.media}
-          onUploadMedia={uploadMediaFile}
-          onSave={handleSaveArticle}
-          onClose={() => setEditingArticle(null)}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 bg-[#0F2542]/60 flex items-center justify-center p-6">
+              <div className="rounded-3xl bg-white px-8 py-6 text-sm font-bold text-[#17365D] ixh-shadow-card">
+                Memuat editor artikel...
+              </div>
+            </div>
+          }
+        >
+          <LazyArticleEditorModal
+            initialArticle={editingArticle}
+            allArticles={dashboard.articles}
+            settings={dashboard.settings}
+            siteOrigin={dashboard.settings.siteOrigin}
+            mediaLibrary={dashboard.media}
+            csrfToken={csrfToken}
+            onUploadMedia={uploadMediaFile}
+            onUploadFile={uploadFileToServer}
+            onSave={handleSaveArticle}
+            onClose={() => setEditingArticle(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

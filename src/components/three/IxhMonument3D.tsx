@@ -69,7 +69,9 @@ export function IxhMonument3D({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasMountRef = useRef<HTMLDivElement>(null);
 
-  const [dockOpen, setDockOpen] = useState(true);
+  const [dockOpen, setDockOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
   const [isPlaying, setIsPlaying] = useState(() => {
     if (typeof window !== 'undefined' && window.matchMedia) {
       return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -491,85 +493,85 @@ export function IxhMonument3D({
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-[500px] sm:h-[580px] rounded-[32px] overflow-hidden bg-[#0C1E38] border border-[#17365D]/15 ixh-shadow-card select-none"
+      className="w-full rounded-[28px] overflow-hidden bg-[#0C1E38] border border-[#17365D]/15 ixh-shadow-card select-none flex flex-col"
       aria-label="Monumen 3D Interaktif Lambang IX-H"
     >
-      <div ref={canvasMountRef} className="absolute inset-0" />
+      <div className="relative w-full h-[360px] sm:h-[450px] lg:h-[510px] overflow-hidden">
+        <div ref={canvasMountRef} className="absolute inset-0" />
 
-      {isCoarsePointer && !touchActive && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#0C1E38]/35 pointer-events-none">
+        {isCoarsePointer && !touchActive && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#0C1E38]/30 pointer-events-none">
+            <button
+              type="button"
+              onClick={() => setTouchActive(true)}
+              className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-[#F5A31A] hover:bg-[#e5940d] text-[#17365D] min-h-[44px] px-6 text-xs font-extrabold tracking-[0.02em] cursor-pointer"
+            >
+              <Hand size={16} aria-hidden="true" />
+              <span>Ketuk untuk memutar 3D</span>
+            </button>
+          </div>
+        )}
+
+        {isCoarsePointer && touchActive && (
           <button
             type="button"
-            onClick={() => setTouchActive(true)}
-            className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-[#F5A31A] hover:bg-[#e5940d] text-[#17365D] min-h-[44px] px-6 text-xs font-extrabold uppercase tracking-wider ixh-shadow-card cursor-pointer"
+            onClick={() => setTouchActive(false)}
+            className="absolute top-3 right-3 z-20 rounded-full bg-[#0B1C34]/95 border border-white/25 text-white min-h-[44px] px-4 text-xs font-semibold cursor-pointer"
           >
-            <Hand size={16} aria-hidden="true" />
-            <span>Ketuk untuk berinteraksi</span>
+            Selesai putar
           </button>
-        </div>
-      )}
+        )}
 
-      {isCoarsePointer && touchActive && (
-        <button
-          type="button"
-          onClick={() => setTouchActive(false)}
-          className="absolute top-4 right-4 z-20 rounded-full bg-[#0B1C34]/90 border border-white/20 text-white min-h-[44px] px-4 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
-        >
-          Selesai Putar
-        </button>
-      )}
+        {hoveredPart && (
+          <div className="pointer-events-none absolute top-3 left-3 max-w-xs z-10 rounded-xl bg-[#0B1C34]/92 border border-white/15 px-3.5 py-2 text-white">
+            <p className="text-xs font-bold text-[#F5A31A]">{hoveredPart.label}</p>
+            <p className="text-xs text-white/85 leading-snug mt-0.5">{hoveredPart.desc}</p>
+          </div>
+        )}
 
-      {contextLost && (
-        <div
-          role="status"
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#0C1E38]/90 p-6 text-center text-white"
-        >
-          <p className="text-sm font-semibold">
-            Tampilan WebGL 3D berhenti sementara dan sedang dipulihkan...
-          </p>
-        </div>
-      )}
-
-      <div className="pointer-events-none absolute top-4 left-4 right-4 sm:right-auto sm:max-w-sm z-10">
-        <div className="rounded-2xl bg-[#0B1C34]/90 border border-white/15 px-4 py-3 text-white ixh-shadow-card">
-          <p className="font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[#F5A31A]">
-            {hoveredPart ? hoveredPart.label : `LAMBANG 3D IX-H · ${studentCount} BINTANG`}
-          </p>
-          <p className="mt-1 text-xs text-white/85 leading-relaxed">
-            {hoveredPart
-              ? hoveredPart.desc
-              : 'Seret untuk memutar objek 3D atau arahkan kursor ke bagian lambang untuk melihat maknanya.'}
-          </p>
-        </div>
+        {contextLost && (
+          <div
+            role="status"
+            className="absolute inset-0 z-30 flex items-center justify-center bg-[#0C1E38]/90 p-6 text-center text-white"
+          >
+            <p className="text-sm font-semibold">
+              Tampilan WebGL 3D berhenti sementara dan sedang dipulihkan...
+            </p>
+          </div>
+        )}
       </div>
 
-      <div
-        className={`absolute left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-[860px] z-20 transition-all duration-300 ${
-          dockOpen ? 'bottom-3 translate-y-0' : 'bottom-0 translate-y-[calc(100%-44px)]'
-        }`}
-      >
-        <div className="flex justify-center">
+      {/* Baris kontrol terpisah di bawah kanvas agar objek 3D tampil penuh */}
+      <div className="bg-[#0B1C34] border-t border-white/15 px-4 sm:px-5 py-3 text-white">
+        <div className="flex items-center justify-between gap-3 md:hidden">
+          <p className="text-xs text-white/85 truncate">
+            {hoveredPart ? hoveredPart.label : `Lambang 3D IX-H · ${studentCount} bintang`}
+          </p>
           <button
             type="button"
             onClick={() => setDockOpen((v) => !v)}
             aria-expanded={dockOpen}
-            className="inline-flex items-center gap-1.5 rounded-t-xl bg-[#0B1C34]/95 border border-b-0 border-white/15 px-4 min-h-[44px] text-[11px] font-bold uppercase tracking-wider text-white/95 hover:text-[#F5A31A] focus-visible:outline-[#F5A31A] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-3.5 min-h-[44px] text-xs font-semibold text-white shrink-0 cursor-pointer focus-visible:outline-[#F5A31A]"
           >
             {dockOpen ? (
               <>
-                <ChevronDown size={14} aria-hidden="true" />
-                <span>Sembunyikan Kontrol</span>
+                <ChevronUp size={15} aria-hidden="true" />
+                <span>Tutup</span>
               </>
             ) : (
               <>
-                <ChevronUp size={14} aria-hidden="true" />
-                <span>Tampilkan Kontrol 3D</span>
+                <ChevronDown size={15} aria-hidden="true" />
+                <span>Kontrol</span>
               </>
             )}
           </button>
         </div>
 
-        <div className="rounded-2xl bg-[#0B1C34]/95 border border-white/15 px-4 py-3 text-white ixh-shadow-card flex flex-wrap items-center justify-between gap-3">
+        <div
+          className={`${
+            dockOpen ? 'flex mt-3 pt-3 border-t border-white/10' : 'hidden'
+          } md:flex md:mt-0 md:pt-0 md:border-t-0 flex-wrap items-center justify-between gap-3`}
+        >
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sudut kamera 3D">
             {CAMERA_PRESETS.map((p) => (
               <button
@@ -577,7 +579,7 @@ export function IxhMonument3D({
                 type="button"
                 onClick={() => handleSelectCamera(p)}
                 aria-pressed={cameraPreset === p.id}
-                className={`px-3.5 min-h-[44px] rounded-lg text-xs font-bold transition-colors focus-visible:outline-[#F5A31A] cursor-pointer ${
+                className={`px-3.5 min-h-[44px] rounded-xl text-xs font-bold transition-colors focus-visible:outline-[#F5A31A] cursor-pointer ${
                   cameraPreset === p.id
                     ? 'bg-[#F5A31A] text-[#17365D]'
                     : 'bg-white/10 text-white/90 hover:bg-white/20 active:bg-white/25'
@@ -590,7 +592,7 @@ export function IxhMonument3D({
 
           <label className="flex items-center gap-2.5 min-h-[44px] text-xs font-semibold text-white/90">
             <Layers size={15} className="text-[#F5A31A] shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Susunan</span>
+            <span>Susunan</span>
             <input
               type="range"
               min={0}
@@ -635,7 +637,7 @@ export function IxhMonument3D({
               onClick={() => setIsPlaying((v) => !v)}
               aria-label={isPlaying ? 'Jeda animasi 3D' : 'Putar animasi 3D'}
               aria-pressed={!isPlaying}
-              className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-lg bg-white/10 hover:bg-white/20 active:bg-white/25 text-xs font-bold text-white focus-visible:outline-[#F5A31A] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl bg-white/10 hover:bg-white/20 active:bg-white/25 text-xs font-bold text-white focus-visible:outline-[#F5A31A] transition-colors cursor-pointer"
             >
               {isPlaying ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
               <span>{isPlaying ? 'Jeda' : 'Putar'}</span>
@@ -649,7 +651,7 @@ export function IxhMonument3D({
               }}
               aria-label="Atur ulang posisi 3D"
               title="Atur ulang"
-              className="w-11 h-11 rounded-lg bg-white/10 hover:bg-white/20 active:bg-white/25 inline-flex items-center justify-center text-white focus-visible:outline-[#F5A31A] transition-colors cursor-pointer"
+              className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 active:bg-white/25 inline-flex items-center justify-center text-white focus-visible:outline-[#F5A31A] transition-colors cursor-pointer"
             >
               <RotateCcw size={14} aria-hidden="true" />
             </button>

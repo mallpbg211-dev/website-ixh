@@ -1,4 +1,5 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { m } from 'motion/react';
 import { usePrefersReducedMotion } from '../../lib/motion';
 
 interface RevealProps {
@@ -10,56 +11,45 @@ interface RevealProps {
 export function Reveal({ children, staggerIndex = 0, className = '' }: RevealProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const prefersReduced = usePrefersReducedMotion();
-  const [visible, setVisible] = useState(prefersReduced);
-  const [instant, setInstant] = useState(prefersReduced);
+  const [aboveFold, setAboveFold] = useState(prefersReduced);
 
   useLayoutEffect(() => {
     if (prefersReduced) {
-      setVisible(true);
-      setInstant(true);
+      setAboveFold(true);
       return;
     }
     const el = ref.current;
     if (!el || typeof window === 'undefined') return;
     const rect = el.getBoundingClientRect();
     if (rect.top < window.innerHeight * 0.96 && rect.bottom > 0) {
-      setVisible(true);
-      setInstant(true);
+      setAboveFold(true);
     }
   }, [prefersReduced]);
 
-  useEffect(() => {
-    if (prefersReduced || visible) return;
-    const el = ref.current;
-    if (!el) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.08, rootMargin: '0px 0px -24px 0px' },
-    );
-
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [prefersReduced, visible]);
-
   const cappedStep = Math.max(0, Math.min(7, staggerIndex));
-  const staggerClass = instant || cappedStep === 0 ? '' : `ixh-stagger-${cappedStep}`;
+
+  if (prefersReduced || aboveFold) {
+    return (
+      <div ref={ref} className={className}>
+        {children}
+      </div>
+    );
+  }
 
   return (
-    <div
+    <m.div
       ref={ref}
-      className={`${instant ? '' : 'ixh-reveal'} ${visible ? 'is-visible' : ''} ${staggerClass} ${className}`}
+      className={className}
+      initial={{ opacity: 0, y: 18 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.08 }}
+      transition={{
+        duration: 0.45,
+        delay: cappedStep * 0.055,
+        ease: [0.22, 1, 0.36, 1],
+      }}
     >
       {children}
-    </div>
+    </m.div>
   );
 }

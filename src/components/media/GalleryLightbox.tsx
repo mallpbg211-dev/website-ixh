@@ -65,7 +65,7 @@ export function GalleryLightbox({
 
         <div className="relative bg-[#0F2542] aspect-[16/10] flex items-center justify-center">
           <img
-            src={item.imageUrl}
+            src={item.largeUrl || item.imageUrl}
             alt={item.imageAlt}
             referrerPolicy="no-referrer"
             className="w-full h-full object-contain"
@@ -77,7 +77,7 @@ export function GalleryLightbox({
                 type="button"
                 onClick={() => onChangeIndex((activeIndex - 1 + items.length) % items.length)}
                 aria-label="Foto sebelumnya"
-                className="absolute left-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/90 text-[#17365D] hover:bg-[#F5A31A] inline-flex items-center justify-center transition-colors cursor-pointer shadow-lg"
+                className="absolute left-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/95 text-[#17365D] hover:bg-[#F5A31A] inline-flex items-center justify-center transition-colors cursor-pointer"
               >
                 <ChevronLeft size={20} aria-hidden="true" />
               </button>
@@ -85,7 +85,7 @@ export function GalleryLightbox({
                 type="button"
                 onClick={() => onChangeIndex((activeIndex + 1) % items.length)}
                 aria-label="Foto berikutnya"
-                className="absolute right-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/90 text-[#17365D] hover:bg-[#F5A31A] inline-flex items-center justify-center transition-colors cursor-pointer shadow-lg"
+                className="absolute right-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/95 text-[#17365D] hover:bg-[#F5A31A] inline-flex items-center justify-center transition-colors cursor-pointer"
               >
                 <ChevronRight size={20} aria-hidden="true" />
               </button>

@@ -1,6 +1,7 @@
 import React from 'react';
-import { Award } from 'lucide-react';
+import { PersonAvatar } from '../ui/PersonAvatar';
 import { EyebrowHeading } from '../ui/ReferencePrimitives';
+import { SpotlightCard } from '../ui/SpotlightCard';
 
 interface HabitItem {
   num: string;
@@ -249,130 +250,119 @@ export function HabitsAnd5SSection() {
   return (
     <section
       id="kebiasaan-anak-indonesia-hebat"
-      className="scroll-mt-24 py-12 lg:py-16 bg-[#EAF1F8]"
+      className="scroll-mt-24 py-14 lg:py-20 bg-white"
     >
       <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-9">
           <EyebrowHeading
             eyebrow="KARAKTER & BUDAYA SEKOLAH"
-            icon={<Award size={15} />}
-            lead="7 Kebiasaan Hebat &"
-            highlight="Gerakan 5S"
+            lead="7 Kebiasaan Hebat & Gerakan 5S"
           />
-          <p className="text-sm text-[#334155] max-w-md leading-relaxed">
+          <p className="text-sm sm:text-[15px] text-[#334155] max-w-md leading-relaxed">
             Pembiasaan karakter harian dan budaya ramah SMPN 1 Bojongsari yang diterapkan oleh seluruh siswa kelas IX-H.
           </p>
         </div>
 
-        {/* 7 Kebiasaan Anak Indonesia Hebat: 2x4 di mobile, 4x2 (2 susun) di tablet/desktop */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-3.5">
+        {/* 7 Kebiasaan Anak Indonesia Hebat + 1 kartu ringkasan */}
+        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-4">
           {SEVEN_HABITS.map((item) => (
-            <article
+            <SpotlightCard
               key={item.num}
-              className="rounded-2xl bg-white p-3.5 sm:p-4 ixh-shadow-card border border-[#17365D]/8 flex flex-col gap-2 h-full"
+              className="rounded-2xl bg-[#EAF1F8]/60 border border-[#17365D]/10 h-full"
+              spotlightColor="rgba(245, 163, 26, 0.14)"
             >
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#17365D] text-white inline-flex items-center justify-center shrink-0 [&>svg]:w-5 [&>svg]:h-5">
-                  {item.svg}
+              <article className="relative z-10 p-5 flex flex-col gap-3 h-full">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#17365D] text-white inline-flex items-center justify-center shrink-0">
+                    {item.svg}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block font-mono text-xs font-bold text-[#245A92] leading-none tabular-nums">
+                      {item.num}
+                    </span>
+                    <h3 className="text-[15px] font-extrabold text-[#17365D] leading-snug mt-0.5">
+                      {item.title}
+                    </h3>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <span className="block font-mono text-[10px] font-bold text-[#9A5500] leading-none tabular-nums">
-                    {item.num}
-                  </span>
-                  <h3 className="text-xs sm:text-sm font-extrabold text-[#17365D] leading-tight mt-0.5">
-                    {item.title}
-                  </h3>
-                </div>
-              </div>
-              <p className="text-[11px] sm:text-xs text-[#334155] leading-snug">{item.description}</p>
-            </article>
+                <p className="text-sm text-[#334155] leading-relaxed">{item.description}</p>
+              </article>
+            </SpotlightCard>
           ))}
 
-          {/* Kartu ringkasan penyeimbang agar genap 8 kartu (2 susun x 4 kolom) */}
-          <div className="rounded-2xl bg-[#17365D] text-white p-3.5 sm:p-4 ixh-shadow-card flex flex-col justify-center h-full">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#F5A31A]">
-              7 KEBIASAAN ANAK INDONESIA HEBAT
+          {/* Kartu penutup penyeimbang genap 8 kolom */}
+          <div className="rounded-2xl bg-[#17365D] text-white p-5 flex flex-col justify-center h-full">
+            <span className="text-xs font-semibold text-[#F5A31A] tracking-[0.02em]">
+              7 Kebiasaan Anak Indonesia Hebat
             </span>
-            <p className="mt-1.5 text-[11px] sm:text-xs text-white/85 leading-snug">
+            <p className="mt-2 text-sm text-white/85 leading-relaxed">
               Membentuk siswa IX-H yang sehat, beriman, disiplin, gemar belajar, dan peduli sesama.
             </p>
           </div>
         </div>
 
-        {/* Gerakan 5S: simetris di mobile (2+2+1 penuh), tablet (3+2 penuh), dan desktop (5 sejajar) */}
-        <div id="budaya-5s" className="scroll-mt-28 mt-6 pt-6 border-t border-[#17365D]/12">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
-            <p className="font-mono text-xs font-bold uppercase tracking-[0.14em] text-[#17365D]">
+        {/* Gerakan 5S: stepper vertikal di mobile/tablet, horizontal terhubung garis di desktop */}
+        <div id="budaya-5s" className="scroll-mt-28 mt-10 pt-8 border-t border-[#17365D]/12">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-6">
+            <h3 className="text-lg sm:text-xl font-extrabold text-[#17365D]">
               Gerakan 5S Kelas IX-H
-            </p>
-            <p className="text-xs text-[#334155]">
+            </h3>
+            <p className="text-sm text-[#475569]">
               Senyum · Salam · Sapa · Sopan · Santun
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-6 lg:grid-cols-5 gap-3 sm:gap-3.5">
-            {FIVE_S_ITEMS.map((item, idx) => {
-              const spanClass =
-                idx < 3
-                  ? 'sm:col-span-2 lg:col-span-1'
-                  : idx === 3
-                    ? 'sm:col-span-3 lg:col-span-1'
-                    : 'col-span-2 sm:col-span-3 lg:col-span-1';
-              return (
-                <article
-                  key={item.num}
-                  className={`${spanClass} rounded-2xl bg-white p-3.5 border border-[#17365D]/10 flex flex-col gap-2 h-full`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-full bg-[#EAF1F8] text-[#17365D] inline-flex items-center justify-center shrink-0 [&>svg]:w-5 [&>svg]:h-5">
-                      {item.svg}
-                    </div>
-                    <div className="min-w-0">
-                      <span className="block font-mono text-[10px] font-bold text-[#245A92] leading-none">
-                        {item.num}
-                      </span>
-                      <h3 className="text-sm font-extrabold text-[#17365D] leading-tight mt-0.5">
-                        {item.title}
-                      </h3>
-                    </div>
-                  </div>
-                  <p className="text-[11px] sm:text-xs text-[#334155] leading-snug">{item.description}</p>
-                </article>
-              );
-            })}
-          </div>
+          <ol className="relative flex flex-col lg:grid lg:grid-cols-5 gap-6 lg:gap-5">
+            {/* Garis penghubung horizontal desktop */}
+            <span
+              aria-hidden="true"
+              className="hidden lg:block absolute top-6 left-[10%] right-[10%] h-0.5 bg-[#17365D]/18"
+            />
+            {FIVE_S_ITEMS.map((item, idx) => (
+              <li key={item.num} className="relative flex lg:flex-col items-start lg:items-center lg:text-center gap-4 lg:gap-3">
+                {/* Garis penghubung vertikal mobile/tablet */}
+                {idx < FIVE_S_ITEMS.length - 1 && (
+                  <span
+                    aria-hidden="true"
+                    className="lg:hidden absolute left-6 top-12 -bottom-6 w-0.5 bg-[#17365D]/18"
+                  />
+                )}
+                <div className="relative z-10 w-12 h-12 rounded-full bg-[#EAF1F8] border-2 border-[#17365D]/20 text-[#17365D] inline-flex items-center justify-center shrink-0">
+                  {item.svg}
+                </div>
+                <div className="min-w-0 pt-0.5 lg:pt-0">
+                  <span className="inline-block font-mono text-xs font-bold text-[#245A92] leading-none">
+                    {item.num}
+                  </span>
+                  <h4 className="text-base font-extrabold text-[#17365D] leading-snug mt-0.5">
+                    {item.title}
+                  </h4>
+                  <p className="mt-1 text-sm text-[#334155] leading-relaxed">{item.description}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
         </div>
       </div>
     </section>
   );
 }
 
-export function EducatorEmblemSvg({ role }: { role: string }) {
+export function EducatorEmblemSvg({ role, name }: { role: string; name?: string }) {
+  const isHomeroom = role.toLowerCase().includes('wali kelas');
   return (
     <div
-      className="w-full h-full aspect-square bg-gradient-to-br from-[#17365D] via-[#1E4474] to-[#0F2542] flex flex-col items-center justify-center p-6 text-white select-none"
+      className="w-full h-full aspect-square bg-[#EAF1F8] flex flex-col items-center justify-center p-5 text-center select-none"
       role="img"
-      aria-label={`Ilustrasi ${role}`}
+      aria-label={`Avatar ${name || role}`}
     >
-      <svg viewBox="0 0 96 96" className="w-24 h-24" fill="none" aria-hidden="true">
-        <circle cx="48" cy="48" r="44" fill="#FFFFFF" fillOpacity="0.08" stroke="#F5A31A" strokeWidth="2" />
-        <circle cx="48" cy="36" r="14" fill="#F5A31A" />
-        <path
-          d="M24 74C24 60.745 34.745 50 48 50C61.255 50 72 60.745 72 74"
-          fill="#FFFFFF"
-          fillOpacity="0.92"
-        />
-        <path
-          d="M36 22L48 16L60 22L48 28L36 22Z"
-          fill="#FFFFFF"
-          stroke="#17365D"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-        />
-      </svg>
-      <span className="mt-3 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[#F5A31A]">
-        {role}
-      </span>
+      <PersonAvatar
+        name={name || role}
+        isHomeroom={isHomeroom}
+        sizeClassName="w-20 h-20"
+        textClassName="text-2xl"
+        iconSize={34}
+      />
     </div>
   );
 }

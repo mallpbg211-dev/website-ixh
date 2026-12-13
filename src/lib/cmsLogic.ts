@@ -5,10 +5,19 @@ import type {
   EventRecord,
   GalleryItemRecord,
   GuestbookMessage,
+  PageBannerKey,
   SeoPreflightCheck,
   SiteSettings,
   StudentRecord,
 } from './types';
+import {
+  collectDocImages,
+  collectDocLinks,
+  countDocWords,
+  docHasBodyH1,
+  getArticleTipTapDoc,
+  isValidArticleLinkHref,
+} from './articleDoc';
 
 export function slugify(input: string): string {
   return input
@@ -57,38 +66,80 @@ export function runArticleSeoPreflight(
 ): SeoPreflightCheck[] {
   const checks: SeoPreflightCheck[] = [];
 
-  const titleOk = article.title.trim().length >= 5;
+  const trimmedTitle = article.title.trim();
+  const titleLen = trimmedTitle.length;
+  const titleStatus: SeoPreflightCheck['status'] =
+    titleLen < 5 ? 'fail' : titleLen < 20 || titleLen > 90 ? 'warn' : 'pass';
   checks.push({
     id: 'title',
-    label: 'Judul artikel tersedia dan bermakna',
-    status: titleOk ? 'pass' : 'fail',
-    detail: titleOk ? `"${article.title.trim()}"` : 'Judul masih kosong atau terlalu singkat.',
-    critical: true,
+    label: 'Judul artikel tersedia dan ideal (20–90 karakter)',
+    status: titleStatus,
+    detail:
+      titleLen < 5
+        ? 'Judul masih kosong atau terlalu singkat.'
+        : titleStatus === 'warn'
+          ? `Panjang judul ${titleLen} karakter (disarankan 20–90 karakter).`
+          : `"${trimmedTitle}" (${titleLen} karakter)`,
+    critical: titleLen < 5,
   });
 
+  const excerptTrimmed = article.excerpt.trim();
+  checks.push({
+    id: 'excerpt',
+    label: 'Ringkasan / lead artikel terisi',
+    status: excerptTrimmed.length >= 20 ? 'pass' : 'warn',
+    detail:
+      excerptTrimmed.length >= 20
+        ? `${excerptTrimmed.length} karakter.`
+        : 'Tambahkan ringkasan singkat (minimal 20 karakter) untuk lead berita dan pratinjau tautan.',
+    critical: false,
+  });
+
+  const doc = getArticleTipTapDoc(article);
+  const bodyWords = article.body ? countDocWords(article.body) : 0;
+  const bodyHasMedia = article.body
+    ? collectDocImages(article.body).length > 0 ||
+      doc.content.some((n) =>
+        ['youtube', 'table', 'fileAttachment', 'photoGallery', 'readAlso', 'pullQuote'].includes(n.type),
+      )
+    : false;
   const nonEmptyBlocks = article.blocks.filter((b) => {
     if (b.type === 'list') return (b.items?.filter((i) => i.trim()).length ?? 0) > 0;
     if (b.type === 'image') return Boolean(b.imageUrl?.trim());
     return Boolean(b.text?.trim());
   });
+  const bodyHasContent = article.body ? bodyWords > 0 || bodyHasMedia : nonEmptyBlocks.length > 0;
   checks.push({
     id: 'body',
     label: 'Isi artikel tidak kosong',
-    status: nonEmptyBlocks.length > 0 ? 'pass' : 'fail',
-    detail:
-      nonEmptyBlocks.length > 0
-        ? `${nonEmptyBlocks.length} blok konten terisi.`
-        : 'Tambahkan minimal satu paragraf atau konten utama.',
+    status: bodyHasContent ? 'pass' : 'fail',
+    detail: bodyHasContent
+      ? article.body
+        ? `${bodyWords} kata pada isi artikel.`
+        : `${nonEmptyBlocks.length} blok konten terisi.`
+      : 'Tambahkan minimal satu paragraf atau konten utama.',
     critical: true,
   });
 
-  const hasMeta = Boolean(article.category.trim()) && Boolean(article.author.trim());
+  if (docHasBodyH1(doc)) {
+    checks.push({
+      id: 'body-h1',
+      label: 'Struktur heading artikel tanpa H1 ganda',
+      status: 'warn',
+      detail:
+        'Terdeteksi Heading 1 (H1) di dalam isi artikel. Halaman sudah memakai H1 untuk judul; saat tampil publik akan dirender sebagai H2. Disarankan memakai H2–H4.',
+      critical: false,
+    });
+  }
+
+  const authorDisplay = (article.authorName || article.author || '').trim();
+  const hasMeta = Boolean(article.category.trim()) && Boolean(authorDisplay);
   checks.push({
     id: 'category-author',
     label: 'Kategori, jenis konten, dan penulis terisi',
     status: hasMeta ? 'pass' : 'fail',
     detail: hasMeta
-      ? `${article.kind.toUpperCase()} · ${article.category} · ${article.author}`
+      ? `${article.kind === 'pengumuman' ? 'Pengumuman' : 'Berita'} · ${article.category} · ${authorDisplay}`
       : 'Lengkapi kategori dan nama penulis.',
     critical: true,
   });
@@ -110,7 +161,7 @@ export function runArticleSeoPreflight(
   const validDate = !Number.isNaN(new Date(article.publishedAt).getTime());
   checks.push({
     id: 'date',
-    label: 'Tanggal publikasi valid',
+    label: 'Tanggal dan jam publikasi valid',
     status: validDate ? 'pass' : 'fail',
     detail: validDate ? article.publishedAt : 'Format tanggal publikasi tidak valid.',
     critical: true,
@@ -118,19 +169,39 @@ export function runArticleSeoPreflight(
 
   const hasFeatured = Boolean(article.featuredImage?.trim());
   const featuredAltOk = !hasFeatured || Boolean(article.featuredImageAlt?.trim());
-  const inlineImages = article.blocks.filter((b) => b.type === 'image' && b.imageUrl?.trim());
-  const inlineAltOk = inlineImages.every((b) => Boolean(b.imageAlt?.trim()));
+  const inlineImages = article.body
+    ? collectDocImages(article.body)
+    : article.blocks
+        .filter((b) => b.type === 'image' && b.imageUrl?.trim())
+        .map((b) => ({ src: b.imageUrl ?? '', alt: (b.imageAlt ?? '').trim() }));
+  const inlineAltOk = inlineImages.every((img) => Boolean(img.alt.trim()));
   checks.push({
     id: 'alt-text',
     label: 'Alt text gambar tersedia',
     status: featuredAltOk && inlineAltOk ? (hasFeatured ? 'pass' : 'warn') : 'fail',
-    detail: !featuredAltOk || !inlineAltOk
-      ? 'Ada gambar yang belum memiliki alt text deskriptif.'
-      : hasFeatured
-        ? 'Gambar utama dan gambar artikel memiliki alt text.'
-        : 'Artikel tidak memiliki gambar utama (opsional, namun disarankan).',
+    detail:
+      !featuredAltOk || !inlineAltOk
+        ? 'Ada gambar utama atau gambar di dalam artikel yang belum memiliki alt text deskriptif.'
+        : hasFeatured
+          ? 'Gambar utama dan seluruh gambar artikel memiliki alt text.'
+          : 'Artikel tidak memiliki gambar utama (opsional, namun disarankan).',
     critical: !featuredAltOk || !inlineAltOk,
   });
+
+  const docLinks = article.body ? collectDocLinks(article.body) : [];
+  const brokenLinks = docLinks.filter((href) => !isValidArticleLinkHref(href));
+  if (docLinks.length > 0) {
+    checks.push({
+      id: 'links',
+      label: 'Seluruh tautan di dalam artikel valid',
+      status: brokenLinks.length === 0 ? 'pass' : 'fail',
+      detail:
+        brokenLinks.length === 0
+          ? `${docLinks.length} tautan terverifikasi aman.`
+          : `Ditemukan ${brokenLinks.length} tautan tidak valid atau berisiko.`,
+      critical: brokenLinks.length > 0,
+    });
+  }
 
   const seoTitleLen = (article.seo.seoTitle || article.title).trim().length;
   const metaDescLen = (article.seo.metaDescription || article.excerpt).trim().length;
@@ -171,7 +242,7 @@ export function runArticleSeoPreflight(
     status: wordCount >= 40 ? 'pass' : 'warn',
     detail:
       wordCount >= 40
-        ? `Sekitar ${wordCount} kata. Pastikan fakta, tanggal, dan izin foto sudah diverifikasi.`
+        ? `Sekitar ${wordCount} kata. Pastikan fakta, tanggal, dan keterangan foto sudah sesuai.`
         : `Baru sekitar ${wordCount} kata. Pertimbangkan menambah konteks kegiatan (apa, kapan, di mana, siapa).`,
     critical: false,
   });
@@ -180,16 +251,24 @@ export function runArticleSeoPreflight(
 }
 
 export function countArticleWords(article: ArticleRecord): number {
-  const parts: string[] = [article.title, article.excerpt];
+  const headerWords = `${article.title} ${article.excerpt}`
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  if (article.body && article.body.type === 'doc') {
+    return headerWords + countDocWords(article.body);
+  }
+  const parts: string[] = [];
   for (const b of article.blocks) {
     if (b.text) parts.push(b.text);
     if (b.items) parts.push(b.items.join(' '));
   }
-  return parts
+  const legacyWords = parts
     .join(' ')
     .trim()
     .split(/\s+/)
     .filter(Boolean).length;
+  return headerWords + legacyWords;
 }
 
 export function computePublicStats(params: {
@@ -231,6 +310,27 @@ export function getPublishedCategories(articles: ArticleRecord[], now: Date = ne
   return Array.from(map.entries())
     .map(([name, count]) => ({ name, count }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'id'));
+}
+
+export function getPublishedTags(
+  articles: ArticleRecord[],
+  now: Date = new Date(),
+): Array<{ name: string; count: number }> {
+  const map = new Map<string, { name: string; count: number }>();
+  for (const article of articles) {
+    if (!isArticlePubliclyVisible(article, now)) continue;
+    for (const rawTag of article.tags ?? []) {
+      const clean = rawTag.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      const prev = map.get(key);
+      if (prev) prev.count += 1;
+      else map.set(key, { name: clean, count: 1 });
+    }
+  }
+  return Array.from(map.values()).sort(
+    (a, b) => b.count - a.count || a.name.localeCompare(b.name, 'id'),
+  );
 }
 
 export function buildSitemapXml(params: {
@@ -723,14 +823,19 @@ export function sanitizePublicDirectory(params: {
 
 export function isSafeUrl(
   raw: string | undefined,
-  options: { allowEmpty?: boolean; httpOnly?: boolean } = {},
+  options: { allowEmpty?: boolean; httpOnly?: boolean; allowDemo?: boolean } = {},
 ): boolean {
-  const { allowEmpty = true, httpOnly = false } = options;
+  const { allowEmpty = true, httpOnly = false, allowDemo = false } = options;
   const trimmed = (raw ?? '').trim();
   if (!trimmed) return allowEmpty;
   if (trimmed.startsWith('//') || /[\s\u0000-\u001F]/.test(trimmed)) return false;
 
-  if (!httpOnly && (trimmed.startsWith('/uploads/') || trimmed.startsWith('/assets/'))) {
+  if (
+    !httpOnly &&
+    (trimmed.startsWith('/uploads/') ||
+      trimmed.startsWith('/assets/') ||
+      (allowDemo && trimmed.startsWith('/demo/')))
+  ) {
     return !trimmed.includes('..');
   }
 
@@ -754,6 +859,7 @@ const VALID_BLOCK_TYPES = new Set(['paragraph', 'heading', 'list', 'blockquote',
 
 export function validateArticleInput(
   incoming: unknown,
+  options: { allowDemo?: boolean } = {},
 ): { valid: true } | { valid: false; error: string } {
   if (!incoming || typeof incoming !== 'object') {
     return { valid: false, error: 'Data artikel tidak valid.' };
@@ -793,7 +899,7 @@ export function validateArticleInput(
     }
   }
 
-  if (!isSafeUrl(obj.featuredImage)) {
+  if (!isSafeUrl(obj.featuredImage, { allowDemo: options.allowDemo })) {
     return {
       valid: false,
       error: 'URL gambar utama harus diawali http://, https://, /uploads/, atau /assets/.',
@@ -807,7 +913,7 @@ export function validateArticleInput(
     if (!isSafeUrl(obj.seo.canonicalUrl, { allowEmpty: true, httpOnly: true })) {
       return { valid: false, error: 'Canonical URL harus berupa tautan http:// atau https://.' };
     }
-    if (!isSafeUrl(obj.seo.ogImage)) {
+    if (!isSafeUrl(obj.seo.ogImage, { allowDemo: options.allowDemo })) {
       return {
         valid: false,
         error: 'URL OG Image harus diawali http://, https://, /uploads/, atau /assets/.',
@@ -951,6 +1057,26 @@ export function validateSettingsInput(
       return { valid: false, error: 'Tanggal mulai kebersamaan kelas tidak valid (gunakan YYYY-MM-DD).' };
     }
   }
+  if (s.pageBanners !== undefined) {
+    if (typeof s.pageBanners !== 'object' || s.pageBanners === null || Array.isArray(s.pageBanners)) {
+      return { valid: false, error: 'Pengaturan banner halaman tidak valid.' };
+    }
+    const validBannerKeys: PageBannerKey[] = [
+      'about',
+      'students',
+      'structure',
+      'gallery',
+      'news',
+      'events',
+      'guestbook',
+    ];
+    for (const key of validBannerKeys) {
+      const val = s.pageBanners[key];
+      if (val !== undefined && !isSafeUrl(String(val), { allowEmpty: true })) {
+        return { valid: false, error: `URL banner halaman "${key}" tidak valid.` };
+      }
+    }
+  }
   return { valid: true };
 }
 
@@ -959,9 +1085,14 @@ export interface RouteMetaResult {
   title: string;
   description: string;
   canonical: string;
+  ogType?: 'website' | 'article';
   ogTitle: string;
   ogDescription: string;
   ogImage: string;
+  publishedTime?: string;
+  modifiedTime?: string;
+  articleSection?: string;
+  articleTags?: string[];
   noIndex: boolean;
 }
 
@@ -1054,17 +1185,34 @@ export function resolveRouteMetaAndStatus(
     };
   }
   if (pathname === '/berita') {
-    const title = `Berita & Pengumuman | Kelas ${settings.className}`;
-    const desc = `Kabar terbaru, laporan kegiatan, dan pengumuman kelas ${settings.className} ${settings.schoolName}.`;
+    const qIdx = rawPathname.indexOf('?');
+    const qs = qIdx >= 0 ? rawPathname.slice(qIdx) : '';
+    const params = new URLSearchParams(qs);
+    const activeTag = (params.get('tag') ?? '').trim();
+    let tagNoIndex = false;
+    if (activeTag) {
+      const tagLower = activeTag.toLowerCase();
+      const matchCount = articles.filter((a) =>
+        (a.tags ?? []).some((t) => t.trim().toLowerCase() === tagLower),
+      ).length;
+      tagNoIndex = matchCount < 3;
+    }
+    const title = activeTag
+      ? `Tag: ${activeTag} | Berita Kelas ${settings.className}`
+      : `Berita & Pengumuman | Kelas ${settings.className}`;
+    const desc = activeTag
+      ? `Kumpulan berita dan pengumuman kelas ${settings.className} dengan tag ${activeTag}.`
+      : `Kabar terbaru, laporan kegiatan, dan pengumuman kelas ${settings.className} ${settings.schoolName}.`;
     return {
       status: 200,
       title,
       description: desc,
       canonical: `${origin}/berita`,
+      ogType: 'website',
       ogTitle: title,
       ogDescription: desc,
       ogImage: defaultOgImage,
-      noIndex: false,
+      noIndex: tagNoIndex,
     };
   }
   if (pathname.startsWith('/berita/')) {
@@ -1084,9 +1232,14 @@ export function resolveRouteMetaAndStatus(
         title,
         description: desc,
         canonical: (art.seo.canonicalUrl || getCanonicalArticleUrl(origin, art.slug)).replace(/\/+$/, ''),
+        ogType: 'article',
         ogTitle: art.seo.ogTitle || title,
         ogDescription: art.seo.ogDescription || desc,
         ogImage: resolvedOg,
+        publishedTime: art.publishedAt,
+        modifiedTime: art.updatedAt || art.publishedAt,
+        articleSection: art.category,
+        articleTags: art.tags ?? [],
         noIndex: Boolean(art.seo.noIndex),
       };
     }
@@ -1179,12 +1332,37 @@ export function injectRouteHeadIntoHtml(html: string, meta: RouteMetaResult): st
       `<meta name="twitter:image" content="${esc(meta.ogImage)}" />`,
     )
     .replace(
+      /<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:type" content="${esc(meta.ogType ?? 'website')}" />`,
+    )
+    .replace(
       /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
       `<link rel="canonical" href="${esc(meta.canonical)}" />`,
     );
 
+  const extraTags: string[] = [];
+  if (meta.ogType === 'article') {
+    if (meta.publishedTime) {
+      extraTags.push(`  <meta property="article:published_time" content="${esc(meta.publishedTime)}" />`);
+    }
+    if (meta.modifiedTime) {
+      extraTags.push(`  <meta property="article:modified_time" content="${esc(meta.modifiedTime)}" />`);
+    }
+    if (meta.articleSection) {
+      extraTags.push(`  <meta property="article:section" content="${esc(meta.articleSection)}" />`);
+    }
+    for (const tag of meta.articleTags ?? []) {
+      const clean = tag.trim();
+      if (clean) {
+        extraTags.push(`  <meta property="article:tag" content="${esc(clean)}" />`);
+      }
+    }
+  }
   if (meta.noIndex && !/<meta\s+name="robots"/i.test(out)) {
-    out = out.replace('</head>', `  <meta name="robots" content="noindex, nofollow" />\n  </head>`);
+    extraTags.push(`  <meta name="robots" content="noindex, nofollow" />`);
+  }
+  if (extraTags.length > 0) {
+    out = out.replace('</head>', `${extraTags.join('\n')}\n  </head>`);
   }
   return out;
 }

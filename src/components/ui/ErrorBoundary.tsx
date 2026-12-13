@@ -26,8 +26,8 @@ export class ErrorBoundary extends React.Component<
       return (
         <div className="min-h-screen bg-[#EAF1F8] flex items-center justify-center p-6">
           <div className="max-w-md w-full rounded-[28px] bg-white p-8 text-center ixh-shadow-card border border-[#17365D]/12">
-            <p className="font-mono text-xs font-bold uppercase tracking-widest text-[#9A5500]">
-              GANGGUAN TAMPILAN
+            <p className="text-xs font-semibold tracking-[0.06em] text-[#245A92]">
+              Gangguan tampilan
             </p>
             <h1 className="mt-2 text-2xl font-extrabold text-[#17365D]">
               Halaman Gagal Ditampilkan

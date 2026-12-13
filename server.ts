@@ -19,6 +19,7 @@ import {
   resolveRouteMetaAndStatus,
   sanitizePublicDirectory,
   slugify,
+  STUDENT_ID_REGEX,
   validateArticleInput,
   validateEventInput,
   validateGuestbookInput,
@@ -26,6 +27,12 @@ import {
   validateSettingsInput,
   validateStructureHierarchy,
 } from './src/lib/cmsLogic';
+import {
+  blocksToTipTapDoc,
+  computeReadingMinutes,
+  countDocWords,
+  validateTipTapDoc,
+} from './src/lib/articleDoc';
 import type {
   AdminDashboardPayload,
   ArticleRecord,
@@ -36,6 +43,7 @@ import type {
   PublicSitePayload,
   SiteSettings,
   StudentRecord,
+  TipTapDoc,
 } from './src/lib/types';
 import {
   assertAdminAuthConfigOnStartup,
@@ -48,10 +56,53 @@ import {
   requireAdminAuth,
   resetLoginFailures,
   setAdminSessionCookie,
+  validateUploadedDocumentBuffer,
   validateUploadedImageBuffer,
   verifyAdminCredentials,
 } from './server/auth';
-import { contentStore } from './server/contentStore';
+import { ConflictError, contentStore } from './server/contentStore';
+
+const IMAGE_UPLOAD_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif']);
+const DRAFT_KEY_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+
+async function tryGenerateWebpVariants(
+  buffer: Buffer,
+  uploadRoot: string,
+  baseSlug: string,
+): Promise<{ thumbUrl?: string; largeUrl?: string }> {
+  try {
+    const pkgName = 'sharp';
+    const mod = (await import(/* @vite-ignore */ pkgName)) as {
+      default?: (input: Buffer) => {
+        rotate: () => {
+          resize: (opts: { width: number; withoutEnlargement: boolean }) => {
+            webp: (opts: { quality: number }) => { toFile: (dest: string) => Promise<unknown> };
+          };
+        };
+      };
+    };
+    const sharpFn = mod.default;
+    if (typeof sharpFn !== 'function') return {};
+    const thumbFile = `${baseSlug}-640w.webp`;
+    const largeFile = `${baseSlug}-1280w.webp`;
+    await sharpFn(buffer)
+      .rotate()
+      .resize({ width: 640, withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toFile(path.join(uploadRoot, thumbFile));
+    await sharpFn(buffer)
+      .rotate()
+      .resize({ width: 1280, withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toFile(path.join(uploadRoot, largeFile));
+    return {
+      thumbUrl: `/uploads/${thumbFile}`,
+      largeUrl: `/uploads/${largeFile}`,
+    };
+  } catch {
+    return {};
+  }
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_PENDING_GUESTBOOK = 200;
@@ -90,6 +141,7 @@ async function startServer(): Promise<void> {
     styleSrc: ["'self'", "'unsafe-inline'"],
     fontSrc: ["'self'", 'data:'],
     imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+    frameSrc: ["'self'", 'https://www.youtube-nocookie.com'],
     connectSrc: isProd ? ["'self'"] : ["'self'", 'ws:', 'wss:'],
     objectSrc: ["'none'"],
     baseUri: ["'self'"],
@@ -162,10 +214,18 @@ async function startServer(): Promise<void> {
   });
 
   const smallJsonParser = express.json({ limit: '32kb' });
-  const mediaJsonParser = express.json({ limit: '8mb' });
+  const articleJsonParser = express.json({ limit: '650kb' });
+  const mediaJsonParser = express.json({ limit: '15mb' });
   app.use((req, res, next) => {
-    if (req.path === '/api/admin/media') {
+    if (req.path === '/api/admin/media' || req.path === '/api/admin/files') {
       mediaJsonParser(req, res, next);
+    } else if (
+      req.path === '/api/admin/articles' ||
+      req.path.startsWith('/api/admin/articles/draft') ||
+      req.path.startsWith('/api/admin/students') ||
+      req.path === '/api/admin/structure'
+    ) {
+      articleJsonParser(req, res, next);
     } else {
       smallJsonParser(req, res, next);
     }
@@ -184,7 +244,29 @@ async function startServer(): Promise<void> {
     next(err);
   });
 
-  app.use('/uploads', express.static(contentStore.getUploadRoot()));
+  // Pastikan direktori internal konten/backup tidak pernah dapat diakses publik
+  app.use(['/content', '/.backup', '/backups'], (_req, res) => {
+    res.status(404).end();
+  });
+
+  if (isProd) {
+    app.use('/demo', (_req, res) => {
+      res.status(404).end();
+    });
+  }
+
+  app.use(
+    '/uploads',
+    express.static(contentStore.getUploadRoot(), {
+      setHeaders: (res, filePath) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        const ext = path.extname(filePath).toLowerCase();
+        if (!IMAGE_UPLOAD_EXTS.has(ext)) {
+          res.setHeader('Content-Disposition', `attachment; filename="${path.basename(filePath)}"`);
+        }
+      },
+    }),
+  );
 
   // SEO endpoints generated from actual published content
   app.get('/robots.txt', (_req, res) => {
@@ -420,6 +502,7 @@ async function startServer(): Promise<void> {
       articles,
       events,
       students,
+      studentsUpdatedAt: contentStore.getStudentsUpdatedAt(),
       structure,
       gallery,
       guestbook,
@@ -430,17 +513,119 @@ async function startServer(): Promise<void> {
     res.json(payload);
   });
 
+  app.get('/api/admin/backups', requireAdminAuth, (_req, res) => {
+    res.json(contentStore.getBackupStatus());
+  });
+
+  app.post('/api/admin/backups', requireAdminAuth, (req, res) => {
+    const includeMedia =
+      typeof req.body?.includeMedia === 'boolean' ? req.body.includeMedia : undefined;
+    const record = contentStore.createBackupSnapshot({
+      scope: 'manual',
+      includeMedia,
+    });
+    res.status(record.status === 'failed' ? 500 : 201).json({
+      record,
+      summary: contentStore.getBackupStatus(),
+    });
+  });
+
+  app.post('/api/admin/backups/restore', requireAdminAuth, (req, res) => {
+    const dateKey = String(req.body?.dateKey ?? '').trim();
+    const restoreMedia =
+      typeof req.body?.restoreMedia === 'boolean' ? req.body.restoreMedia : true;
+    try {
+      const result = contentStore.restoreBackupSnapshot(dateKey, { restoreMedia });
+      invalidatePublicCache();
+      res.json({
+        result,
+        summary: contentStore.getBackupStatus(),
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal memulihkan snapshot cadangan.',
+      });
+    }
+  });
+
+  // Article draft autosave routes
+  app.get('/api/admin/articles/draft/:key', requireAdminAuth, (req, res) => {
+    const key = String(req.params.key ?? '');
+    if (!DRAFT_KEY_RE.test(key)) {
+      res.status(400).json({ error: 'Kunci draf tidak valid.' });
+      return;
+    }
+    const drafts = contentStore.getDrafts();
+    res.json({ draft: drafts[key] ?? null });
+  });
+
+  app.put('/api/admin/articles/draft/:key', requireAdminAuth, (req, res) => {
+    const key = String(req.params.key ?? '');
+    if (!DRAFT_KEY_RE.test(key)) {
+      res.status(400).json({ error: 'Kunci draf tidak valid.' });
+      return;
+    }
+    const incoming = req.body?.article as Partial<ArticleRecord> | undefined;
+    if (!incoming || typeof incoming !== 'object') {
+      res.status(400).json({ error: 'Data draf artikel tidak valid.' });
+      return;
+    }
+    if (incoming.body !== undefined) {
+      const docCheck = validateTipTapDoc(incoming.body, {
+        allowDemo: !isProd,
+        allowAssets: true,
+      });
+      if (!docCheck.valid) {
+        res.status(400).json({ error: docCheck.error });
+        return;
+      }
+    }
+    const savedAt = new Date().toISOString();
+    const drafts = contentStore.getDrafts();
+    drafts[key] = { savedAt, article: incoming };
+    contentStore.saveDrafts(drafts);
+    res.json({ ok: true, savedAt });
+  });
+
+  app.delete('/api/admin/articles/draft/:key', requireAdminAuth, (req, res) => {
+    const key = String(req.params.key ?? '');
+    if (!DRAFT_KEY_RE.test(key)) {
+      res.status(400).json({ error: 'Kunci draf tidak valid.' });
+      return;
+    }
+    const drafts = contentStore.getDrafts();
+    if (key in drafts) {
+      delete drafts[key];
+      contentStore.saveDrafts(drafts);
+    }
+    res.json({ ok: true });
+  });
+
   // Save/Create/Update Article
   app.post('/api/admin/articles', requireAdminAuth, (req, res) => {
     const incoming = req.body as Partial<ArticleRecord>;
-    const schemaCheck = validateArticleInput(incoming);
+    const schemaCheck = validateArticleInput(incoming, { allowDemo: !isProd });
     if (!schemaCheck.valid) {
       res.status(400).json({ error: schemaCheck.error });
       return;
     }
 
+    const legacyBlocks = Array.isArray(incoming.blocks) ? incoming.blocks : [];
+    const bodyToSave: TipTapDoc =
+      incoming.body !== undefined ? incoming.body : blocksToTipTapDoc(legacyBlocks);
+
+    const docCheck = validateTipTapDoc(bodyToSave, {
+      allowDemo: !isProd,
+      allowAssets: true,
+    });
+    if (!docCheck.valid) {
+      res.status(400).json({ error: docCheck.error });
+      return;
+    }
+
     const settings = contentStore.getSettings();
     const articles = contentStore.getArticles();
+    const session = getAdminSession(req);
 
     const title = String(incoming.title ?? '').trim();
     const rawSlug = String(incoming.slug ?? '').trim() || title;
@@ -459,6 +644,29 @@ async function startServer(): Promise<void> {
     const existingIdx = incoming.id ? articles.findIndex((a) => a.id === incoming.id) : -1;
     const prev = existingIdx >= 0 ? articles[existingIdx] : null;
 
+    const authorName =
+      String(incoming.authorName ?? incoming.author ?? 'Tim Redaksi IX-H').trim() ||
+      'Tim Redaksi IX-H';
+    const editorName = String(incoming.editorName ?? '').trim();
+    const photographer = String(incoming.photographer ?? '').trim();
+    const rawTags = Array.isArray(incoming.tags) ? incoming.tags : [];
+    const seenTags = new Set<string>();
+    const cleanTags: string[] = [];
+    for (const rawTag of rawTags) {
+      const t = String(rawTag ?? '').trim().slice(0, 48);
+      if (!t) continue;
+      const key = t.toLowerCase();
+      if (seenTags.has(key)) continue;
+      seenTags.add(key);
+      cleanTags.push(t);
+      if (cleanTags.length >= 20) break;
+    }
+
+    const readingMinutes = computeReadingMinutes(countDocWords(bodyToSave));
+    const legacyBackup =
+      prev?.legacyBlocksBackup ??
+      (prev && !prev.body && prev.blocks.length > 0 ? prev.blocks : incoming.legacyBlocksBackup);
+
     const record: ArticleRecord = {
       id: prev?.id ?? `art-${crypto.randomUUID().slice(0, 8)}`,
       kind: incoming.kind === 'pengumuman' ? 'pengumuman' : 'berita',
@@ -466,7 +674,12 @@ async function startServer(): Promise<void> {
       slug: cleanSlug,
       excerpt: String(incoming.excerpt ?? '').trim(),
       category: String(incoming.category ?? 'Kegiatan Sekolah').trim() || 'Kegiatan Sekolah',
-      author: String(incoming.author ?? 'Tim Redaksi IX-H').trim() || 'Tim Redaksi IX-H',
+      author: authorName,
+      authorName,
+      editorName: editorName || undefined,
+      photographer: photographer || undefined,
+      tags: cleanTags,
+      readingMinutes,
       status: incoming.status ?? 'draft',
       publishedAt: incoming.publishedAt || nowIso,
       scheduledFor: incoming.scheduledFor,
@@ -476,7 +689,10 @@ async function startServer(): Promise<void> {
       featuredImageAlt: incoming.featuredImageAlt || '',
       featuredImageCaption: incoming.featuredImageCaption || '',
       featuredImageCredit: incoming.featuredImageCredit || '',
-      blocks: Array.isArray(incoming.blocks) ? incoming.blocks : [],
+      blocks: legacyBlocks,
+      body: bodyToSave,
+      bodyVersion: 2,
+      ...(legacyBackup && legacyBackup.length > 0 ? { legacyBlocksBackup: legacyBackup } : {}),
       seo: {
         seoTitle: incoming.seo?.seoTitle || title,
         metaDescription: incoming.seo?.metaDescription || String(incoming.excerpt ?? '').trim(),
@@ -494,7 +710,7 @@ async function startServer(): Promise<void> {
         {
           timestamp: nowIso,
           summary: prev ? `Diperbarui (${incoming.status ?? prev.status})` : 'Artikel dibuat',
-          editor: 'Admin IX-H',
+          editor: editorName || session?.user || 'Admin IX-H',
         },
         ...(prev?.revisions ?? []),
       ].slice(0, 20),
@@ -572,9 +788,11 @@ async function startServer(): Promise<void> {
     res.json({ ok: true });
   });
 
-  // Students 32-roster save
+  // Students 32-roster save (with optimistic concurrency check)
   app.put('/api/admin/students', requireAdminAuth, (req, res) => {
     const incoming = req.body?.students as StudentRecord[] | undefined;
+    const expectedUpdatedAt =
+      typeof req.body?.expectedUpdatedAt === 'string' ? req.body.expectedUpdatedAt : undefined;
     if (!Array.isArray(incoming) || incoming.length !== 32) {
       res.status(400).json({ error: 'Daftar siswa harus tepat 32 entri.' });
       return;
@@ -606,9 +824,97 @@ async function startServer(): Promise<void> {
         published: Boolean(s.published) && cleanName.length > 0,
       });
     }
-    contentStore.saveStudents(sanitized);
-    invalidatePublicCache();
-    res.json({ students: sanitized });
+    try {
+      contentStore.saveStudents(sanitized, expectedUpdatedAt);
+      const updatedAt = contentStore.getStudentsUpdatedAt();
+      invalidatePublicCache();
+      res.json({ students: sanitized, updatedAt });
+    } catch (err) {
+      if (err instanceof ConflictError) {
+        res.status(409).json({
+          error: err.message,
+          currentUpdatedAt: err.currentUpdatedAt,
+          students: err.currentData,
+        });
+        return;
+      }
+      throw err;
+    }
+  });
+
+  // Per-student partial update (prevents overwriting concurrent edits to other students)
+  app.patch('/api/admin/students/:id', requireAdminAuth, (req, res) => {
+    const studentId = String(req.params.id ?? '').trim();
+    if (!STUDENT_ID_REGEX.test(studentId)) {
+      res.status(400).json({ error: 'ID siswa harus student-01 hingga student-32.' });
+      return;
+    }
+
+    const patch = (req.body?.student ?? req.body) as Partial<StudentRecord> | undefined;
+    if (!patch || typeof patch !== 'object') {
+      res.status(400).json({ error: 'Data pembaruan siswa tidak valid.' });
+      return;
+    }
+
+    const expectedUpdatedAt =
+      typeof req.body?.expectedUpdatedAt === 'string' ? req.body.expectedUpdatedAt : undefined;
+
+    let normalizedInstagram: string | undefined;
+    if (patch.instagramHandle !== undefined) {
+      const igCheck = validateInstagramHandle(patch.instagramHandle);
+      if (!igCheck.valid) {
+        res.status(400).json({ error: igCheck.error });
+        return;
+      }
+      normalizedInstagram = igCheck.normalized;
+    }
+    if (patch.photoUrl !== undefined && !isSafeUrl(String(patch.photoUrl ?? '').trim())) {
+      res.status(400).json({ error: 'URL foto siswa tidak valid.' });
+      return;
+    }
+
+    try {
+      const result = contentStore.patchStudent(
+        studentId,
+        (current) => {
+          const nextName =
+            patch.name !== undefined ? String(patch.name).trim() : current.name;
+          const igVal =
+            normalizedInstagram !== undefined ? normalizedInstagram : current.instagramHandle;
+          const nextPublished =
+            patch.published !== undefined ? Boolean(patch.published) : current.published;
+
+          return {
+            ...current,
+            name: nextName,
+            roleLabel:
+              patch.roleLabel !== undefined ? String(patch.roleLabel).trim() : current.roleLabel,
+            bio: patch.bio !== undefined ? String(patch.bio).trim() : current.bio,
+            photoUrl:
+              patch.photoUrl !== undefined ? String(patch.photoUrl).trim() : current.photoUrl,
+            photoAlt:
+              patch.photoAlt !== undefined ? String(patch.photoAlt).trim() : current.photoAlt,
+            instagramHandle: igVal,
+            hidePhoto:
+              patch.hidePhoto !== undefined ? Boolean(patch.hidePhoto) : current.hidePhoto,
+            published: nextPublished && nextName.length > 0,
+          };
+        },
+        expectedUpdatedAt,
+      );
+      invalidatePublicCache();
+      res.json(result);
+    } catch (err) {
+      if (err instanceof ConflictError) {
+        res.status(409).json({
+          error: err.message,
+          currentUpdatedAt: err.currentUpdatedAt,
+          students: err.currentData,
+        });
+        return;
+      }
+      res.status(404).json({ error: err instanceof Error ? err.message : 'Siswa tidak ditemukan.' });
+    }
   });
 
   // Structure save
@@ -661,13 +967,24 @@ async function startServer(): Promise<void> {
       res.status(400).json({ error: 'URL foto galeri wajib diisi.' });
       return;
     }
-    if (!isSafeUrl(incoming.imageUrl, { allowEmpty: false })) {
+    if (!isSafeUrl(incoming.imageUrl, { allowEmpty: false, allowDemo: !isProd })) {
       res.status(400).json({ error: 'URL foto galeri harus diawali http://, https://, /uploads/, atau /assets/.' });
       return;
     }
     const cleanTitle = (incoming.title || '').trim();
     const cleanAlt = (incoming.imageAlt || '').trim() || cleanTitle || 'Dokumentasi kelas IX-H';
+    const imageUrl = incoming.imageUrl.trim();
+    const matchedMedia = contentStore.getMedia().find((m) => m.url === imageUrl);
+    const thumbUrl =
+      incoming.thumbUrl && isSafeUrl(incoming.thumbUrl, { allowEmpty: true, allowDemo: !isProd })
+        ? incoming.thumbUrl.trim()
+        : matchedMedia?.thumbUrl;
+    const largeUrl =
+      incoming.largeUrl && isSafeUrl(incoming.largeUrl, { allowEmpty: true, allowDemo: !isProd })
+        ? incoming.largeUrl.trim()
+        : matchedMedia?.largeUrl;
     const gallery = contentStore.getGallery();
+    const existingItem = incoming.id ? gallery.find((g) => g.id === incoming.id) : undefined;
     const item: GalleryItemRecord = {
       id: incoming.id || `gal-${crypto.randomUUID().slice(0, 8)}`,
       title: cleanTitle,
@@ -675,11 +992,13 @@ async function startServer(): Promise<void> {
       caption: (incoming.caption || '').trim(),
       dateTaken: incoming.dateTaken || undefined,
       credit: incoming.credit || 'Dokumentasi IX-H',
-      imageUrl: incoming.imageUrl.trim(),
+      imageUrl,
+      ...(thumbUrl ? { thumbUrl } : {}),
+      ...(largeUrl ? { largeUrl } : {}),
       imageAlt: cleanAlt,
       featured: Boolean(incoming.featured),
       published: Boolean(incoming.published),
-      createdAt: new Date().toISOString(),
+      createdAt: existingItem?.createdAt || new Date().toISOString(),
     };
     const idx = gallery.findIndex((g) => g.id === item.id);
     if (idx >= 0) gallery[idx] = item;
@@ -736,8 +1055,8 @@ async function startServer(): Promise<void> {
     res.json({ settings: saved });
   });
 
-  // Secure image upload (Base64 JSON with magic-byte verification)
-  app.post('/api/admin/media', requireAdminAuth, (req, res) => {
+  // Secure image upload (Base64 JSON with magic-byte verification + optional WebP variants via sharp)
+  app.post('/api/admin/media', requireAdminAuth, async (req, res) => {
     const dataUrl = String(req.body?.dataUrl ?? '');
     const originalName = String(req.body?.filename ?? 'upload');
     const altText = String(req.body?.altText ?? '').trim();
@@ -763,19 +1082,67 @@ async function startServer(): Promise<void> {
     }
 
     const baseName = slugify(originalName.replace(/\.[^.]+$/, '')) || 'foto-ixh';
-    const filename = `${baseName}-${Date.now()}.${check.ext}`;
-    const destPath = path.join(contentStore.getUploadRoot(), filename);
+    const stamp = Date.now();
+    const baseSlug = `${baseName}-${stamp}`;
+    const filename = `${baseSlug}.${check.ext}`;
+    const uploadRoot = contentStore.getUploadRoot();
+    const destPath = path.join(uploadRoot, filename);
     fs.writeFileSync(destPath, buffer);
+
+    const variants = await tryGenerateWebpVariants(buffer, uploadRoot, baseSlug);
 
     const media = contentStore.getMedia();
     const asset: MediaAsset = {
       id: `med-${crypto.randomUUID().slice(0, 8)}`,
       filename,
       url: `/uploads/${filename}`,
+      ...(variants.thumbUrl ? { thumbUrl: variants.thumbUrl } : {}),
+      ...(variants.largeUrl ? { largeUrl: variants.largeUrl } : {}),
+      kind: 'image',
       mimeType: check.mime,
       sizeBytes: buffer.length,
       altText,
       credit,
+      uploadedAt: new Date().toISOString(),
+    };
+    media.unshift(asset);
+    contentStore.saveMedia(media);
+
+    res.status(201).json({ asset });
+  });
+
+  // Secure document upload for article file attachments (PDF / Office docs)
+  app.post('/api/admin/files', requireAdminAuth, (req, res) => {
+    const dataUrl = String(req.body?.dataUrl ?? '');
+    const originalName = String(req.body?.filename ?? 'dokumen.pdf').trim();
+
+    const match = /^data:([^;]+);base64,(.+)$/.exec(dataUrl);
+    if (!match) {
+      res.status(400).json({ error: 'Format data berkas tidak valid.' });
+      return;
+    }
+
+    const buffer = Buffer.from(match[2], 'base64');
+    const check = validateUploadedDocumentBuffer(buffer, originalName);
+    if (!check.valid) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+
+    const baseName = slugify(originalName.replace(/\.[^.]+$/, '')) || 'lampiran-ixh';
+    const filename = `${baseName}-${Date.now()}.${check.ext}`;
+    const destPath = path.join(contentStore.getUploadRoot(), filename);
+    fs.writeFileSync(destPath, buffer);
+
+    const media = contentStore.getMedia();
+    const asset: MediaAsset = {
+      id: `doc-${crypto.randomUUID().slice(0, 8)}`,
+      filename: originalName.slice(0, 180) || filename,
+      url: `/uploads/${filename}`,
+      kind: 'file',
+      mimeType: check.mime,
+      sizeBytes: buffer.length,
+      altText: originalName.slice(0, 180) || filename,
       uploadedAt: new Date().toISOString(),
     };
     media.unshift(asset);
@@ -807,7 +1174,7 @@ async function startServer(): Promise<void> {
 
     app.get('*', (req, res) => {
       const payload = getPublicPayload();
-      const meta = resolveRouteMetaAndStatus(req.path, payload);
+      const meta = resolveRouteMetaAndStatus(req.originalUrl, payload);
       const html = injectRouteHeadIntoHtml(distIndexHtml, meta);
       if (meta.noIndex) {
         res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -826,7 +1193,7 @@ async function startServer(): Promise<void> {
         const rawHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
         const payload = getPublicPayload();
-        const meta = resolveRouteMetaAndStatus(req.path, payload);
+        const meta = resolveRouteMetaAndStatus(req.originalUrl, payload);
         const html = injectRouteHeadIntoHtml(transformed, meta);
         if (meta.noIndex) {
           res.setHeader('X-Robots-Tag', 'noindex, nofollow');

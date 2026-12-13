@@ -1,8 +1,9 @@
 import React from 'react';
-import { MessageSquareQuote, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { formatIndonesianDate } from '../../lib/cmsLogic';
 import type { PublicSitePayload } from '../../lib/types';
 import { GuestbookFormCard } from '../forms/GuestbookFormCard';
+import { PersonAvatar } from '../ui/PersonAvatar';
 import { EyebrowHeading, InnerPageBanner } from '../ui/ReferencePrimitives';
 
 export function GuestbookPage({
@@ -21,7 +22,7 @@ export function GuestbookPage({
         title="Buku Tamu IX-H"
         subtitle="Kirimkan sapaan, doa, atau kesan untuk keluarga besar kelas IX-H SMPN 1 Bojongsari."
         breadcrumbs={[{ label: 'Buku Tamu' }]}
-        backgroundImage={heroPhoto}
+        backgroundImage={settings.pageBanners?.guestbook || heroPhoto}
       />
 
       <section className="py-16 lg:py-20 bg-[#EAF1F8]">
@@ -67,10 +68,8 @@ export function GuestbookPage({
         <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
           <div className="mb-10">
             <EyebrowHeading
-              eyebrow="PESAN TERMODERASI"
-              icon={<MessageSquareQuote size={15} />}
-              lead="Pesan & Kesan"
-              highlight="Pengunjung"
+              eyebrow="Pesan termoderasi"
+              lead="Pesan & Kesan Pengunjung"
             />
           </div>
 
@@ -85,41 +84,36 @@ export function GuestbookPage({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {guestbook.map((msg) => {
-                const initials = msg.senderName
-                  .split(' ')
-                  .slice(0, 2)
-                  .map((w) => w[0]?.toUpperCase() || '')
-                  .join('');
-                return (
-                  <article
-                    key={msg.id}
-                    className="rounded-[28px] bg-[#EAF1F8]/70 p-6 border border-[#17365D]/10 flex flex-col justify-between"
-                  >
-                    <p className="text-sm sm:text-base text-[#334155] leading-relaxed">
-                      &ldquo;{msg.message}&rdquo;
-                    </p>
-                    <div className="mt-6 pt-4 border-t border-[#17365D]/10 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-full bg-[#17365D] text-[#F5A31A] text-xs font-bold inline-flex items-center justify-center shrink-0">
-                          {initials || 'IX'}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-extrabold text-[#17365D] truncate">
-                            {msg.senderName}
-                          </p>
-                          <p className="text-xs text-slate-600 truncate">
-                            {msg.senderRole || 'Pengunjung'}
-                          </p>
-                        </div>
+              {guestbook.map((msg) => (
+                <article
+                  key={msg.id}
+                  className="rounded-[28px] bg-[#EAF1F8]/70 p-6 border border-[#17365D]/10 flex flex-col justify-between"
+                >
+                  <p className="text-sm sm:text-base text-[#334155] leading-relaxed">
+                    &ldquo;{msg.message}&rdquo;
+                  </p>
+                  <div className="mt-6 pt-4 border-t border-[#17365D]/10 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PersonAvatar
+                        name={msg.senderName}
+                        sizeClassName="w-10 h-10"
+                        textClassName="text-xs"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-extrabold text-[#17365D] truncate">
+                          {msg.senderName}
+                        </p>
+                        <p className="text-xs text-slate-600 truncate">
+                          {msg.senderRole || 'Pengunjung'}
+                        </p>
                       </div>
-                      <span className="font-mono text-[11px] text-slate-600 shrink-0">
-                        {formatIndonesianDate(msg.createdAt)}
-                      </span>
                     </div>
-                  </article>
-                );
-              })}
+                    <span className="text-xs tabular-nums text-slate-600 shrink-0">
+                      {formatIndonesianDate(msg.createdAt)}
+                    </span>
+                  </div>
+                </article>
+              ))}
             </div>
           )}
         </div>

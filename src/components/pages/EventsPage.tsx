@@ -41,7 +41,7 @@ export function EventsPage({ data }: { data: PublicSitePayload }) {
         title="Agenda & Acara IX-H"
         subtitle="Jadwal kegiatan yang akan datang serta arsip acara yang telah dilaksanakan oleh kelas IX-H."
         breadcrumbs={[{ label: 'Agenda' }]}
-        backgroundImage={settings.heroSlides[0]?.imageUrl}
+        backgroundImage={settings.pageBanners?.events || settings.heroSlides[0]?.imageUrl}
       />
 
       <section className="py-16 lg:py-20 bg-white">
@@ -51,7 +51,7 @@ export function EventsPage({ data }: { data: PublicSitePayload }) {
               type="button"
               onClick={() => setTab('upcoming')}
               aria-pressed={tab === 'upcoming'}
-              className={`px-6 min-h-[44px] rounded-xl text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${
+              className={`px-6 min-h-[44px] rounded-xl text-xs font-semibold tracking-[0.02em] cursor-pointer transition-colors ${
                 tab === 'upcoming'
                   ? 'bg-[#F5A31A] text-[#17365D]'
                   : 'bg-[#EAF1F8] text-[#17365D] hover:bg-[#17365D] hover:text-white'
@@ -63,7 +63,7 @@ export function EventsPage({ data }: { data: PublicSitePayload }) {
               type="button"
               onClick={() => setTab('past')}
               aria-pressed={tab === 'past'}
-              className={`px-6 min-h-[44px] rounded-xl text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${
+              className={`px-6 min-h-[44px] rounded-xl text-xs font-semibold tracking-[0.02em] cursor-pointer transition-colors ${
                 tab === 'past'
                   ? 'bg-[#F5A31A] text-[#17365D]'
                   : 'bg-[#EAF1F8] text-[#17365D] hover:bg-[#17365D] hover:text-white'
@@ -111,18 +111,18 @@ export function EventsPage({ data }: { data: PublicSitePayload }) {
                         <span className="block text-xl font-extrabold leading-none tabular-nums">
                           {badge.day}
                         </span>
-                        <span className="block text-[10px] font-bold uppercase tracking-wider mt-0.5">
+                        <span className="block text-xs font-bold tracking-[0.02em] mt-0.5">
                           {badge.month}
                         </span>
                       </div>
-                      <span className="absolute top-4 right-4 rounded-full bg-[#17365D] text-white px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider">
+                      <span className="absolute top-4 right-4 rounded-full bg-[#17365D] text-white px-3.5 py-1 text-xs font-semibold tracking-[0.02em]">
                         {statusLabel[ev.eventStatus] || ev.eventStatus}
                       </span>
                     </div>
 
                     <div className="p-6 flex-1 flex flex-col justify-between">
                       <div>
-                        <p className="font-mono text-xs text-slate-600">
+                        <p className="text-xs font-medium tabular-nums text-slate-600">
                           {formatIndonesianDate(ev.startDate)}
                         </p>
                         <h2 className="mt-2 text-xl font-extrabold text-[#17365D]">{ev.title}</h2>
@@ -133,7 +133,7 @@ export function EventsPage({ data }: { data: PublicSitePayload }) {
 
                       <div className="mt-5 pt-4 border-t border-slate-100 space-y-2 text-xs text-slate-600">
                         <p className="flex items-center gap-2">
-                          <MapPin size={14} className="text-[#9A5500] shrink-0" aria-hidden="true" />
+                          <MapPin size={14} className="text-[#245A92] shrink-0" aria-hidden="true" />
                           <span>{ev.venue}</span>
                         </p>
                         <p className="flex items-center gap-2">
@@ -143,9 +143,9 @@ export function EventsPage({ data }: { data: PublicSitePayload }) {
                         {ev.reportUrl && (
                           <AppLink
                             href={ev.reportUrl}
-                            className="inline-flex items-center gap-1.5 pt-2 text-xs font-bold uppercase tracking-wider text-[#17365D] hover:text-[#245A92]"
+                            className="inline-flex items-center gap-1.5 pt-2 text-sm font-bold text-[#17365D] hover:text-[#245A92]"
                           >
-                            <span>Baca Laporan Kegiatan</span>
+                            <span>Baca laporan kegiatan</span>
                             <ArrowRight size={14} aria-hidden="true" />
                           </AppLink>
                         )}
