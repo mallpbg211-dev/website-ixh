@@ -1,0 +1,15 @@
+
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ixh-hub-api",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-13",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ixh-hub-db",
+      "database_id": "007a11a3-b5d5-4bc2-ad20-2587a1e9d9d3",
+      "migrations_dir": "worker/migrations"
+    }
+  ]
+}
