@@ -82,6 +82,7 @@ type AdminTab =
 
 export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () => void }) {
   const [authChecked, setAuthChecked] = useState(false);
+  const [authConfigured, setAuthConfigured] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
   const [csrfToken, setCsrfToken] = useState('');
   const [adminUser, setAdminUser] = useState('');
@@ -90,6 +91,7 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
+  const [cleaningOrphans, setCleaningOrphans] = useState(false);
 
   const [dashboard, setDashboard] = useState<AdminDashboardPayload | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
@@ -154,9 +156,11 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
         const res = await fetch('/api/admin/session', { cache: 'no-store' });
         const json = (await res.json()) as {
           authenticated: boolean;
+          authConfigured?: boolean;
           username?: string;
           csrfToken?: string;
         };
+        setAuthConfigured(json.authConfigured !== false);
         if (json.authenticated && json.csrfToken) {
           setAuthenticated(true);
           setAdminUser(json.username || '');
@@ -529,6 +533,30 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
     }
   };
 
+  const handleCleanupOrphanMedia = async () => {
+    setCleaningOrphans(true);
+    try {
+      const json = (await adminFetch('/api/admin/media/cleanup', {
+        method: 'POST',
+        body: JSON.stringify({ dryRun: false }),
+      })) as {
+        deletedFiles?: string[];
+        freedBytes?: number;
+      };
+      const count = Array.isArray(json.deletedFiles) ? json.deletedFiles.length : 0;
+      const freedKb = Math.round(((json.freedBytes ?? 0) / 1024) * 10) / 10;
+      if (count === 0) {
+        toast.success('Tidak ada berkas media yatim (orphan) yang perlu dibersihkan.');
+      } else {
+        notifySuccess(`Membersihkan ${count} berkas orphan (${freedKb} KB dibebaskan).`);
+      }
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : 'Gagal membersihkan media orphan.');
+    } finally {
+      setCleaningOrphans(false);
+    }
+  };
+
   const handleModerateGuestbook = async (id: string, status: 'approved' | 'rejected') => {
     await adminFetch(`/api/admin/guestbook/${id}`, {
       method: 'PATCH',
@@ -575,6 +603,17 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
             Akses khusus satu administrator resmi kelas IX-H. Tidak ada pendaftaran publik.
           </p>
 
+          {!authConfigured && (
+            <div
+              role="alert"
+              className="mt-4 rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs font-semibold text-amber-900 leading-relaxed"
+            >
+              Autentikasi admin belum aktif. Lengkapi variabel <code>ADMIN_USERNAME</code>,{' '}
+              <code>ADMIN_PASSWORD</code>, dan <code>ADMIN_SESSION_SECRET</code> di berkas{' '}
+              <code>.env</code> lalu mulai ulang server.
+            </div>
+          )}
+
           <form onSubmit={handleLogin} className="mt-6 space-y-4">
             <div>
               <label htmlFor="adm-user" className="block text-xs font-bold uppercase tracking-wider text-[#17365D] mb-1.5">
@@ -585,9 +624,10 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
                 type="text"
                 required
                 autoComplete="username"
+                disabled={!authConfigured}
                 value={loginUsername}
                 onChange={(e) => setLoginUsername(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-[#17365D] focus:outline-2 focus:outline-[#3978B9]"
+                className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-[#17365D] focus:outline-2 focus:outline-[#3978B9] disabled:bg-slate-100"
               />
             </div>
 
@@ -600,9 +640,10 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
                 type="password"
                 required
                 autoComplete="current-password"
+                disabled={!authConfigured}
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-[#17365D] focus:outline-2 focus:outline-[#3978B9]"
+                className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-[#17365D] focus:outline-2 focus:outline-[#3978B9] disabled:bg-slate-100"
               />
             </div>
 
@@ -614,8 +655,8 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
 
             <button
               type="submit"
-              disabled={loggingIn}
-              className="w-full rounded-full bg-[#F5A31A] hover:bg-[#e5940d] text-[#17365D] h-12 text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              disabled={loggingIn || !authConfigured}
+              className="w-full rounded-full bg-[#F5A31A] hover:bg-[#e5940d] disabled:opacity-50 text-[#17365D] h-12 text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <Lock size={15} aria-hidden="true" />
               <span>{loggingIn ? 'Memverifikasi...' : 'Masuk ke CMS'}</span>
@@ -1363,7 +1404,18 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
         {/* GALLERY & MEDIA TAB */}
         {activeTab === 'gallery' && (
           <div className="space-y-6">
-            <h1 className="text-2xl font-extrabold text-[#17365D]">Galeri Foto &amp; Pustaka Media</h1>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <h1 className="text-2xl font-extrabold text-[#17365D]">Galeri Foto &amp; Pustaka Media</h1>
+              <button
+                type="button"
+                disabled={cleaningOrphans}
+                onClick={() => void handleCleanupOrphanMedia()}
+                className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white hover:bg-[#EAF1F8] disabled:opacity-50 px-4 py-2 text-xs font-bold text-[#17365D] transition-colors cursor-pointer"
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                <span>{cleaningOrphans ? 'Membersihkan...' : 'Bersihkan Media Orphan'}</span>
+              </button>
+            </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <form onSubmit={handleCreateGalleryItem} className="rounded-3xl bg-white p-6 ixh-shadow-card space-y-4">
@@ -1469,7 +1521,7 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {dashboard.gallery.map((g) => (
                   <div key={g.id} className="rounded-2xl border border-slate-200 overflow-hidden">
-                    <img src={g.imageUrl} alt={g.imageAlt} className="w-full h-36 object-cover" />
+                    <img src={g.thumbUrl || g.imageUrl} alt={g.imageAlt} className="w-full h-36 object-cover" />
                     <div className="p-3 flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-sm font-bold text-[#17365D] truncate">{g.title || 'Tanpa judul'}</p>

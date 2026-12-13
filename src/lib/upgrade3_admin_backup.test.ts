@@ -411,3 +411,104 @@ test('partitionBulkStudentFiles melaporkan penolakan secara eksplisit dan reassi
     assert.equal(allowed.items[1].matchReason, 'manual');
   }
 });
+
+test('cleanupOrphanUploads menghapus berkas & varian WebP yatim serta menjaga berkas tereferensi dan cadangan', () => {
+  withTempStore({ retentionDays: 7, includeMedia: true }, ({ uploadRoot, store }) => {
+    store.init();
+    fs.mkdirSync(uploadRoot, { recursive: true });
+
+    // Buat file tereferensi oleh artikel + varian WebP
+    fs.writeFileSync(path.join(uploadRoot, 'art-cover.png'), Buffer.from('ART_COVER'));
+    fs.writeFileSync(path.join(uploadRoot, 'art-cover-640w.webp'), Buffer.from('ART_640'));
+    fs.writeFileSync(path.join(uploadRoot, 'art-cover-1280w.webp'), Buffer.from('ART_1280'));
+
+    // File tereferensi di galeri (hanya URL utama & thumbUrl)
+    fs.writeFileSync(path.join(uploadRoot, 'gal-1.jpg'), Buffer.from('GAL_1'));
+    fs.writeFileSync(path.join(uploadRoot, 'gal-1-640w.webp'), Buffer.from('GAL_640'));
+    fs.writeFileSync(path.join(uploadRoot, 'gal-1-1280w.webp'), Buffer.from('GAL_1280'));
+
+    // File orphan + varian WebP yang tidak direferensikan di mana pun
+    fs.writeFileSync(path.join(uploadRoot, 'orphan-1.png'), Buffer.from('ORPHAN'));
+    fs.writeFileSync(path.join(uploadRoot, 'orphan-1-640w.webp'), Buffer.from('ORPHAN_640'));
+    fs.writeFileSync(path.join(uploadRoot, 'orphan-1-1280w.webp'), Buffer.from('ORPHAN_1280'));
+
+    // File tereferensi di draf autosave
+    fs.writeFileSync(path.join(uploadRoot, 'draft-pic.webp'), Buffer.from('DRAFT_PIC'));
+
+    const settings = store.getSettings();
+    settings.heroSlides = [
+      { id: 'h1', imageUrl: '/uploads/art-cover.png', imageAlt: 'Hero', caption: '' },
+    ];
+    store.saveSettings(settings);
+
+    store.saveGallery([
+      {
+        id: 'g1',
+        title: 'Galeri Uji',
+        category: 'Sekolah',
+        caption: '',
+        imageUrl: '/uploads/gal-1.jpg',
+        thumbUrl: '/uploads/gal-1-640w.webp',
+        largeUrl: '/uploads/gal-1-1280w.webp',
+        imageAlt: 'Galeri',
+        featured: true,
+        published: true,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    ]);
+
+    store.saveDrafts({
+      'draft-1': {
+        savedAt: '2026-12-01T00:00:00.000Z',
+        article: {
+          id: 'draft-1',
+          kind: 'berita',
+          title: 'Draf Berkas',
+          slug: 'draf-berkas',
+          excerpt: 'Ringkasan',
+          category: 'Umum',
+          author: 'Admin',
+          status: 'draft',
+          publishedAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          featured: false,
+          featuredImage: '/uploads/draft-pic.webp',
+          blocks: [],
+          seo: {
+            seoTitle: '',
+            metaDescription: '',
+            canonicalUrl: '',
+            ogTitle: '',
+            ogDescription: '',
+            ogImage: '',
+            noIndex: false,
+          },
+          revisions: [],
+        },
+      },
+    });
+
+    const dry = store.cleanupOrphanUploads({ dryRun: true, graceMs: 0 });
+    assert.deepEqual(dry.deletedFiles, []);
+    assert.deepEqual(
+      [...dry.orphanFiles].sort(),
+      ['orphan-1-1280w.webp', 'orphan-1-640w.webp', 'orphan-1.png'],
+    );
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'orphan-1.png')), true);
+
+    const cleaned = store.cleanupOrphanUploads({ dryRun: false, graceMs: 0 });
+    assert.equal(cleaned.deletedFiles.length, 3);
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'orphan-1.png')), false);
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'orphan-1-640w.webp')), false);
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'orphan-1-1280w.webp')), false);
+
+    // Semua berkas tereferensi & variannya wajib tetap ada
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'art-cover.png')), true);
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'art-cover-640w.webp')), true);
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'art-cover-1280w.webp')), true);
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'gal-1.jpg')), true);
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'gal-1-640w.webp')), true);
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'draft-pic.webp')), true);
+  });
+});
+

@@ -55,7 +55,7 @@ export function AboutPage({ data }: { data: PublicSitePayload }) {
           <div className="lg:col-span-6">
             <div className="rounded-[36px] overflow-hidden ixh-shadow-card aspect-[4/3]">
               <SafeImage
-                src={gallery[0]?.imageUrl || heroPhoto}
+                src={gallery[0]?.largeUrl || gallery[0]?.thumbUrl || gallery[0]?.imageUrl || heroPhoto}
                 alt={gallery[0]?.imageAlt || settings.heroSlides[0]?.imageAlt || 'SMPN 1 Bojongsari'}
                 aspectClassName="aspect-[4/3]"
               />

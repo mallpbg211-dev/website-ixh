@@ -254,9 +254,16 @@ test.describe.serial('IX-H Public & Admin E2E Flows (Isolated Store)', () => {
     await page.getByRole('button', { name: 'Terbitkan' }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
 
-    // Cek artikel tampil di halaman publik /berita
+    // Cek artikel tampil di halaman publik /berita dan detail /berita/:slug + JSON-LD server <head>
     await page.goto(`${E2E_BASE_URL}/berita`, { waitUntil: 'networkidle' });
     await expect(page.getByRole('link', { name: articleTitle, exact: true }).first()).toBeVisible();
+    await page.getByRole('link', { name: articleTitle, exact: true }).first().click();
+    await expect(page.getByRole('heading', { level: 1, name: articleTitle })).toBeVisible();
+    await expect(page.getByText(/Isi berita lengkap kelas IX-H SMPN 1 Bojongsari/)).toBeVisible();
+    await expect(page.locator('article script[type="application/ld+json"]')).toHaveCount(0);
+    await page.reload({ waitUntil: 'networkidle' });
+    const headJsonLd = await page.locator('head script[type="application/ld+json"]').textContent();
+    expect(headJsonLd).toContain('NewsArticle');
 
     await page.goto(`${E2E_BASE_URL}/admin`, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Berita & Pengumuman' }).click();

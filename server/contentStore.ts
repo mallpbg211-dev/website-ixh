@@ -1303,7 +1303,256 @@ export function createContentStore(options: ContentStoreOptions = {}) {
         JSON.stringify(drafts, null, 2),
       );
     },
+
+    cleanupOrphanUploads(opts?: {
+      dryRun?: boolean;
+      graceMs?: number;
+      targetUrls?: string[];
+    }): {
+      scannedFiles: number;
+      referencedCount: number;
+      deletedFiles: string[];
+      deletedMediaIds: string[];
+      orphanFiles: string[];
+      skippedRecentFiles: string[];
+    } {
+      ensureDir(UPLOAD_ROOT);
+      const dryRun = Boolean(opts?.dryRun);
+      const graceMs =
+        typeof opts?.graceMs === 'number' && Number.isFinite(opts.graceMs) && opts.graceMs >= 0
+          ? opts.graceMs
+          : 0;
+      const nowMs = Date.now();
+
+      const referenced = new Set<string>();
+      const addUrlRef = (raw: unknown) => {
+        const fn = extractUploadFilename(raw);
+        if (fn) referenced.add(fn);
+      };
+
+      const scanArticleLike = (art: Partial<ArticleRecord> | null | undefined) => {
+        if (!art || typeof art !== 'object') return;
+        addUrlRef(art.featuredImage);
+        addUrlRef(art.seo?.ogImage);
+        for (const blk of art.blocks ?? []) {
+          if (blk && typeof blk === 'object') addUrlRef(blk.imageUrl);
+        }
+        for (const blk of art.legacyBlocksBackup ?? []) {
+          if (blk && typeof blk === 'object') addUrlRef(blk.imageUrl);
+        }
+        const doc = art.body;
+        if (doc && typeof doc === 'object' && Array.isArray(doc.content)) {
+          const walkNodes = (nodes: unknown[]) => {
+            for (const rawNode of nodes) {
+              if (!rawNode || typeof rawNode !== 'object') continue;
+              const node = rawNode as {
+                type?: unknown;
+                attrs?: Record<string, unknown>;
+                marks?: Array<{ type?: unknown; attrs?: Record<string, unknown> }>;
+                content?: unknown[];
+              };
+              if (node.type === 'image') {
+                addUrlRef(node.attrs?.src);
+              } else if (node.type === 'fileAttachment') {
+                addUrlRef(node.attrs?.url);
+              } else if (node.type === 'photoGallery' && Array.isArray(node.attrs?.images)) {
+                for (const img of node.attrs.images as Array<{ src?: unknown }>) {
+                  addUrlRef(img?.src);
+                }
+              }
+              if (Array.isArray(node.marks)) {
+                for (const mark of node.marks) {
+                  if (mark?.type === 'link') addUrlRef(mark.attrs?.href);
+                }
+              }
+              if (Array.isArray(node.content)) walkNodes(node.content);
+            }
+          };
+          walkNodes(doc.content);
+        }
+      };
+
+      for (const art of this.getArticles()) {
+        scanArticleLike(art);
+      }
+      const drafts = this.getDrafts();
+      for (const entry of Object.values(drafts)) {
+        scanArticleLike(entry?.article);
+      }
+      for (const ev of this.getEvents()) {
+        addUrlRef(ev.featuredImage);
+        addUrlRef(ev.reportUrl);
+      }
+      for (const g of this.getGallery()) {
+        addUrlRef(g.imageUrl);
+        addUrlRef(g.thumbUrl);
+        addUrlRef(g.largeUrl);
+      }
+      for (const st of this.getStudents()) {
+        addUrlRef(st.photoUrl);
+      }
+      for (const off of this.getStructure()) {
+        addUrlRef(off.photoUrl);
+      }
+      const settings = this.getSettings();
+      for (const slide of settings.heroSlides ?? []) {
+        addUrlRef(slide?.imageUrl);
+      }
+      if (settings.pageBanners) {
+        for (const bannerUrl of Object.values(settings.pageBanners)) {
+          addUrlRef(bannerUrl);
+        }
+      }
+
+      // Preserve sibling variants (-640w.webp, -1280w.webp, original) for any referenced MediaAsset or basename.
+      const media = this.getMedia();
+      const retained = new Set<string>(referenced);
+      const referencedBases = new Set<string>();
+      for (const fn of referenced) {
+        referencedBases.add(stripUploadVariantSuffix(fn));
+      }
+
+      for (const asset of media) {
+        const assetFiles = [
+          extractUploadFilename(asset.url),
+          extractUploadFilename(asset.thumbUrl),
+          extractUploadFilename(asset.largeUrl),
+        ].filter((fn): fn is string => Boolean(fn));
+        if (assetFiles.some((fn) => referenced.has(fn))) {
+          for (const fn of assetFiles) {
+            retained.add(fn);
+          }
+        }
+      }
+
+      const targetSet = new Set<string>();
+      const targetBases = new Set<string>();
+      if (Array.isArray(opts?.targetUrls) && opts.targetUrls.length > 0) {
+        for (const rawUrl of opts.targetUrls) {
+          const fn = extractUploadFilename(rawUrl);
+          if (!fn) continue;
+          const base = stripUploadVariantSuffix(fn);
+          targetSet.add(fn);
+          targetBases.add(base);
+          for (const asset of media) {
+            const assetFiles = [
+              extractUploadFilename(asset.url),
+              extractUploadFilename(asset.thumbUrl),
+              extractUploadFilename(asset.largeUrl),
+            ].filter((f): f is string => Boolean(f));
+            if (assetFiles.includes(fn)) {
+              for (const af of assetFiles) {
+                targetSet.add(af);
+                targetBases.add(stripUploadVariantSuffix(af));
+              }
+            }
+          }
+        }
+      }
+
+      const diskEntries = fs
+        .readdirSync(UPLOAD_ROOT, { withFileTypes: true })
+        .filter((e) => !e.name.startsWith('.') && !isDangerousEntryName(e.name));
+
+      const orphanFiles: string[] = [];
+      const deletedFiles: string[] = [];
+      const skippedRecentFiles: string[] = [];
+      let scannedFiles = 0;
+
+      for (const entry of diskEntries) {
+        const fullPath = assertConfinedPath(UPLOAD_ROOT, path.join(UPLOAD_ROOT, entry.name));
+        const lstat = fs.lstatSync(fullPath);
+        if (lstat.isSymbolicLink() || !lstat.isFile()) continue;
+        scannedFiles++;
+
+        if (retained.has(entry.name)) continue;
+        const base = stripUploadVariantSuffix(entry.name);
+        if (
+          (entry.name.endsWith('-640w.webp') || entry.name.endsWith('-1280w.webp')) &&
+          referencedBases.has(base)
+        ) {
+          continue;
+        }
+        if (targetSet.size > 0 && !targetSet.has(entry.name) && !targetBases.has(base)) {
+          continue;
+        }
+
+        const ageMs = nowMs - lstat.mtimeMs;
+        if (graceMs > 0 && ageMs < graceMs) {
+          skippedRecentFiles.push(entry.name);
+          continue;
+        }
+
+        orphanFiles.push(entry.name);
+        if (!dryRun) {
+          fs.unlinkSync(fullPath);
+          deletedFiles.push(entry.name);
+        }
+      }
+
+      const deletedFileSet = new Set(deletedFiles);
+      const deletedMediaIds: string[] = [];
+      if (!dryRun && media.length > 0) {
+        const nextMedia: MediaAsset[] = [];
+        let changed = false;
+        for (const asset of media) {
+          const assetFiles = [
+            extractUploadFilename(asset.url),
+            extractUploadFilename(asset.thumbUrl),
+            extractUploadFilename(asset.largeUrl),
+          ].filter((fn): fn is string => Boolean(fn));
+          const anyRetained = assetFiles.some((fn) => retained.has(fn));
+          const anyDeleted = assetFiles.some((fn) => deletedFileSet.has(fn));
+          const anyStillExists = assetFiles.some((fn) =>
+            fs.existsSync(path.join(UPLOAD_ROOT, fn)),
+          );
+          if (!anyRetained && (anyDeleted || !anyStillExists)) {
+            deletedMediaIds.push(asset.id);
+            changed = true;
+          } else {
+            nextMedia.push(asset);
+          }
+        }
+        if (changed) {
+          this.saveMedia(nextMedia);
+        }
+      }
+
+      return {
+        scannedFiles,
+        referencedCount: retained.size,
+        deletedFiles,
+        deletedMediaIds,
+        orphanFiles,
+        skippedRecentFiles,
+      };
+    },
   };
+}
+
+export function extractUploadFilename(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  let pathname = trimmed;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    try {
+      pathname = new URL(trimmed).pathname;
+    } catch {
+      return null;
+    }
+  }
+  pathname = pathname.split('?')[0].split('#')[0];
+  if (!pathname.startsWith('/uploads/')) return null;
+  const rel = pathname.slice('/uploads/'.length);
+  if (!rel || rel.includes('/') || rel.includes('\\') || rel.includes('..') || rel.startsWith('.')) {
+    return null;
+  }
+  return rel;
+}
+
+function stripUploadVariantSuffix(filename: string): string {
+  return filename.replace(/(?:-640w|-1280w)?\.[^.]+$/, '');
 }
 
 export const contentStore = createContentStore();

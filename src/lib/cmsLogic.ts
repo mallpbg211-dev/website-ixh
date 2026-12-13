@@ -6,6 +6,7 @@ import type {
   GalleryItemRecord,
   GuestbookMessage,
   PageBannerKey,
+  PublicArticleSummary,
   SeoPreflightCheck,
   SiteSettings,
   StudentRecord,
@@ -13,6 +14,7 @@ import type {
 import {
   collectDocImages,
   collectDocLinks,
+  computeReadingMinutes,
   countDocWords,
   docHasBodyH1,
   getArticleTipTapDoc,
@@ -42,7 +44,7 @@ export function hasSlugCollision(
 }
 
 export function isArticlePubliclyVisible(
-  article: ArticleRecord,
+  article: Pick<PublicArticleSummary, 'status' | 'scheduledFor'>,
   now: Date = new Date(),
 ): boolean {
   if (article.status === 'published') return true;
@@ -51,6 +53,24 @@ export function isArticlePubliclyVisible(
     return !Number.isNaN(sched.getTime()) && sched.getTime() <= now.getTime();
   }
   return false;
+}
+
+export function toPublicArticleSummary(article: ArticleRecord): PublicArticleSummary {
+  const readingMinutes =
+    typeof article.readingMinutes === 'number' && article.readingMinutes >= 1
+      ? article.readingMinutes
+      : computeReadingMinutes(countDocWords(getArticleTipTapDoc(article)));
+  const {
+    body: _body,
+    blocks: _blocks,
+    legacyBlocksBackup: _legacy,
+    revisions: _revisions,
+    ...rest
+  } = article;
+  return {
+    ...rest,
+    readingMinutes,
+  };
 }
 
 export function getCanonicalArticleUrl(origin: string, slug: string): string {
@@ -103,7 +123,7 @@ export function runArticleSeoPreflight(
         ['youtube', 'table', 'fileAttachment', 'photoGallery', 'readAlso', 'pullQuote'].includes(n.type),
       )
     : false;
-  const nonEmptyBlocks = article.blocks.filter((b) => {
+  const nonEmptyBlocks = (article.blocks ?? []).filter((b) => {
     if (b.type === 'list') return (b.items?.filter((i) => i.trim()).length ?? 0) > 0;
     if (b.type === 'image') return Boolean(b.imageUrl?.trim());
     return Boolean(b.text?.trim());
@@ -171,7 +191,7 @@ export function runArticleSeoPreflight(
   const featuredAltOk = !hasFeatured || Boolean(article.featuredImageAlt?.trim());
   const inlineImages = article.body
     ? collectDocImages(article.body)
-    : article.blocks
+    : (article.blocks ?? [])
         .filter((b) => b.type === 'image' && b.imageUrl?.trim())
         .map((b) => ({ src: b.imageUrl ?? '', alt: (b.imageAlt ?? '').trim() }));
   const inlineAltOk = inlineImages.every((img) => Boolean(img.alt.trim()));
@@ -275,7 +295,7 @@ export function computePublicStats(params: {
   settings: SiteSettings;
   structure: ClassOfficerRecord[];
   gallery: GalleryItemRecord[];
-  articles: ArticleRecord[];
+  articles: PublicArticleSummary[];
   events: EventRecord[];
   now?: Date;
 }): ComputedStats {
@@ -299,7 +319,10 @@ export function getApprovedGuestbook(messages: GuestbookMessage[]): GuestbookMes
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
-export function getPublishedCategories(articles: ArticleRecord[], now: Date = new Date()): Array<{ name: string; count: number }> {
+export function getPublishedCategories(
+  articles: PublicArticleSummary[],
+  now: Date = new Date(),
+): Array<{ name: string; count: number }> {
   const map = new Map<string, number>();
   for (const article of articles) {
     if (!isArticlePubliclyVisible(article, now)) continue;
@@ -313,7 +336,7 @@ export function getPublishedCategories(articles: ArticleRecord[], now: Date = ne
 }
 
 export function getPublishedTags(
-  articles: ArticleRecord[],
+  articles: PublicArticleSummary[],
   now: Date = new Date(),
 ): Array<{ name: string; count: number }> {
   const map = new Map<string, { name: string; count: number }>();
@@ -335,7 +358,7 @@ export function getPublishedTags(
 
 export function buildSitemapXml(params: {
   origin: string;
-  articles: ArticleRecord[];
+  articles: PublicArticleSummary[];
   now?: Date;
 }): string {
   const cleanOrigin = params.origin.replace(/\/+$/, '');
@@ -387,8 +410,8 @@ export function buildRobotsTxt(origin: string): string {
   ].join('\n');
 }
 
-export function escapeXml(value: string): string {
-  return value
+export function escapeXml(value: string | undefined | null): string {
+  return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -425,7 +448,7 @@ export interface SearchResultItem {
 export function searchSiteContent(
   query: string,
   data: {
-    articles: ArticleRecord[];
+    articles: PublicArticleSummary[];
     events: EventRecord[];
     students: StudentRecord[];
     structure: ClassOfficerRecord[];
@@ -1094,6 +1117,106 @@ export interface RouteMetaResult {
   articleSection?: string;
   articleTags?: string[];
   noIndex: boolean;
+  jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
+}
+
+export function serializeJsonLd(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+export function buildArticleNewsJsonLd(
+  article: PublicArticleSummary | ArticleRecord,
+  settings: SiteSettings,
+): Record<string, unknown> {
+  const origin = settings.siteOrigin.replace(/\/+$/, '');
+  const canonical = (
+    article.seo?.canonicalUrl?.trim() || getCanonicalArticleUrl(origin, article.slug)
+  ).replace(/\/+$/, '');
+  const absImageUrl = article.featuredImage
+    ? article.featuredImage.startsWith('http')
+      ? article.featuredImage
+      : `${origin}${article.featuredImage}`
+    : `${origin}/assets/og-ixh-default.jpg`;
+  const authorDisplay = (article.authorName || article.author || 'Tim Redaksi IX-H').trim();
+  const editorDisplay = (article.editorName || '').trim();
+  const tags = (article.tags ?? []).map((t) => t.trim()).filter(Boolean);
+  const wordCount =
+    article.body || (article.blocks && article.blocks.length > 0)
+      ? countDocWords(getArticleTipTapDoc(article))
+      : Math.max(1, (article.readingMinutes ?? 1) * 200);
+
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'NewsArticle',
+    headline: article.title,
+    description: article.seo?.metaDescription || article.excerpt,
+    image: [
+      {
+        '@type': 'ImageObject',
+        url: absImageUrl,
+        ...(article.featuredImageCaption ? { caption: article.featuredImageCaption } : {}),
+      },
+    ],
+    datePublished: article.publishedAt,
+    dateModified: article.updatedAt || article.publishedAt,
+    articleSection: article.category,
+    ...(tags.length > 0 ? { keywords: tags.join(', ') } : {}),
+    wordCount,
+    inLanguage: 'id-ID',
+    author: {
+      '@type': 'Person',
+      name: authorDisplay,
+    },
+    ...(editorDisplay
+      ? {
+          editor: {
+            '@type': 'Person',
+            name: editorDisplay,
+          },
+        }
+      : {}),
+    publisher: {
+      '@type': 'Organization',
+      name: `Kelas ${settings.className} ${settings.schoolName}`,
+      logo: {
+        '@type': 'ImageObject',
+        url: `${origin}/assets/aistudio/logo-ix-h_71f5fb3d.png`,
+      },
+    },
+    mainEntityOfPage: {
+      '@type': 'WebPage',
+      '@id': canonical,
+    },
+  };
+}
+
+export function buildHomeJsonLd(settings: SiteSettings): Array<Record<string, unknown>> {
+  const origin = settings.siteOrigin.replace(/\/+$/, '');
+  return [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: `Kelas ${settings.className} ${settings.schoolName}`,
+      url: `${origin}/`,
+      description: settings.heroIntro,
+      inLanguage: 'id-ID',
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'EducationalOrganization',
+      name: `Kelas ${settings.className} ${settings.schoolName} (${settings.schoolShortName})`,
+      url: `${origin}/`,
+      logo: `${origin}/assets/aistudio/logo-ix-h_71f5fb3d.png`,
+      ...(settings.schoolAddress ? { address: settings.schoolAddress } : {}),
+      ...(settings.classEmail ? { email: settings.classEmail } : {}),
+      sameAs: [settings.instagramUrl, settings.tiktokUrl].filter(Boolean),
+    },
+  ];
 }
 
 export function normalizePublicPath(rawPathname: string): string {
@@ -1108,7 +1231,7 @@ export function resolveRouteMetaAndStatus(
   rawPathname: string,
   data: {
     settings: SiteSettings;
-    articles: ArticleRecord[];
+    articles: Array<PublicArticleSummary | ArticleRecord>;
   },
 ): RouteMetaResult {
   const pathname = normalizePublicPath(rawPathname);
@@ -1127,6 +1250,7 @@ export function resolveRouteMetaAndStatus(
       ogDescription: settings.heroIntro,
       ogImage: defaultOgImage,
       noIndex: false,
+      jsonLd: buildHomeJsonLd(settings),
     };
   }
   if (pathname === '/tentang-kami') {
@@ -1140,6 +1264,14 @@ export function resolveRouteMetaAndStatus(
       ogDescription: settings.aboutIntro,
       ogImage: defaultOgImage,
       noIndex: false,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'AboutPage',
+        name: title,
+        description: settings.aboutIntro,
+        url: `${origin}/tentang-kami`,
+        inLanguage: 'id-ID',
+      },
     };
   }
   if (pathname === '/anggota') {
@@ -1154,6 +1286,14 @@ export function resolveRouteMetaAndStatus(
       ogDescription: desc,
       ogImage: defaultOgImage,
       noIndex: false,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        name: title,
+        description: desc,
+        url: `${origin}/anggota`,
+        inLanguage: 'id-ID',
+      },
     };
   }
   if (pathname === '/struktur') {
@@ -1168,6 +1308,14 @@ export function resolveRouteMetaAndStatus(
       ogDescription: desc,
       ogImage: defaultOgImage,
       noIndex: false,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'WebPage',
+        name: title,
+        description: desc,
+        url: `${origin}/struktur`,
+        inLanguage: 'id-ID',
+      },
     };
   }
   if (pathname === '/galeri') {
@@ -1182,6 +1330,14 @@ export function resolveRouteMetaAndStatus(
       ogDescription: desc,
       ogImage: defaultOgImage,
       noIndex: false,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'ImageGallery',
+        name: title,
+        description: desc,
+        url: `${origin}/galeri`,
+        inLanguage: 'id-ID',
+      },
     };
   }
   if (pathname === '/berita') {
@@ -1213,6 +1369,18 @@ export function resolveRouteMetaAndStatus(
       ogDescription: desc,
       ogImage: defaultOgImage,
       noIndex: tagNoIndex,
+      ...(tagNoIndex
+        ? {}
+        : {
+            jsonLd: {
+              '@context': 'https://schema.org',
+              '@type': 'CollectionPage',
+              name: title,
+              description: desc,
+              url: `${origin}/berita`,
+              inLanguage: 'id-ID',
+            },
+          }),
     };
   }
   if (pathname.startsWith('/berita/')) {
@@ -1227,6 +1395,7 @@ export function resolveRouteMetaAndStatus(
         : defaultOgImage;
       const title = art.seo.seoTitle || `${art.title} | ${settings.className}`;
       const desc = art.seo.metaDescription || art.excerpt;
+      const noIndex = Boolean(art.seo.noIndex);
       return {
         status: 200,
         title,
@@ -1240,7 +1409,8 @@ export function resolveRouteMetaAndStatus(
         modifiedTime: art.updatedAt || art.publishedAt,
         articleSection: art.category,
         articleTags: art.tags ?? [],
-        noIndex: Boolean(art.seo.noIndex),
+        noIndex,
+        ...(noIndex ? {} : { jsonLd: buildArticleNewsJsonLd(art, settings) }),
       };
     }
     return {
@@ -1266,6 +1436,14 @@ export function resolveRouteMetaAndStatus(
       ogDescription: desc,
       ogImage: defaultOgImage,
       noIndex: false,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        name: title,
+        description: desc,
+        url: `${origin}/agenda`,
+        inLanguage: 'id-ID',
+      },
     };
   }
   if (pathname === '/buku-tamu') {
@@ -1280,6 +1458,14 @@ export function resolveRouteMetaAndStatus(
       ogDescription: desc,
       ogImage: defaultOgImage,
       noIndex: false,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'WebPage',
+        name: title,
+        description: desc,
+        url: `${origin}/buku-tamu`,
+        inLanguage: 'id-ID',
+      },
     };
   }
   if (pathname === '/admin') {
@@ -1307,7 +1493,11 @@ export function resolveRouteMetaAndStatus(
   };
 }
 
-export function injectRouteHeadIntoHtml(html: string, meta: RouteMetaResult): string {
+export function injectRouteHeadIntoHtml(
+  html: string,
+  meta: RouteMetaResult,
+  ssrBodyHtml?: string,
+): string {
   const esc = escapeXml;
   let out = html
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${esc(meta.title)}</title>`)
@@ -1361,8 +1551,14 @@ export function injectRouteHeadIntoHtml(html: string, meta: RouteMetaResult): st
   if (meta.noIndex && !/<meta\s+name="robots"/i.test(out)) {
     extraTags.push(`  <meta name="robots" content="noindex, nofollow" />`);
   }
+  if (meta.jsonLd) {
+    extraTags.push(`  <script type="application/ld+json">${serializeJsonLd(meta.jsonLd)}</script>`);
+  }
   if (extraTags.length > 0) {
     out = out.replace('</head>', `${extraTags.join('\n')}\n  </head>`);
+  }
+  if (ssrBodyHtml && ssrBodyHtml.trim()) {
+    out = out.replace(/<div\s+id="root">\s*<\/div>/i, () => `<div id="root">${ssrBodyHtml}</div>`);
   }
   return out;
 }

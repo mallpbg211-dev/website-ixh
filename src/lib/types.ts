@@ -93,6 +93,15 @@ export interface ArticleRecord {
   }>;
 }
 
+export type PublicArticleSummary = Omit<
+  ArticleRecord,
+  'blocks' | 'body' | 'legacyBlocksBackup' | 'revisions'
+> & {
+  blocks?: ContentBlock[];
+  body?: TipTapDoc;
+  revisions?: ArticleRecord['revisions'];
+};
+
 export interface EventRecord {
   id: string;
   title: string;
@@ -248,7 +257,7 @@ export interface SeoPreflightCheck {
 export interface PublicSitePayload {
   settings: SiteSettings;
   stats: ComputedStats;
-  articles: ArticleRecord[];
+  articles: PublicArticleSummary[];
   events: EventRecord[];
   students: StudentRecord[];
   structure: ClassOfficerRecord[];

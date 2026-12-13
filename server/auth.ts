@@ -44,9 +44,11 @@ export function validateProductionAuthConfig(
   return { ok: true };
 }
 
-export function assertAdminAuthConfigOnStartup(): void {
-  const isProd = process.env.NODE_ENV === 'production';
-  const result = validateProductionAuthConfig(process.env, isProd);
+export function assertAdminAuthConfigOnStartup(
+  env: Record<string, string | undefined> = process.env,
+): void {
+  const isProd = env.NODE_ENV === 'production';
+  const result = validateProductionAuthConfig(env, isProd);
   if (result.ok) return;
 
   if (isProd) {
@@ -54,11 +56,19 @@ export function assertAdminAuthConfigOnStartup(): void {
     for (const msg of result.errors) {
       console.warn(`  - ${msg}`);
     }
+    return;
+  }
+
+  const credsConfigured = getAdminCredentials(env) !== null;
+  if (!credsConfigured) {
+    console.warn(
+      '[PERINGATAN DEV] Autentikasi admin DINONAKTIFKAN sampai ADMIN_USERNAME dan ADMIN_PASSWORD diisi pada berkas .env:',
+    );
   } else {
-    console.warn('[PERINGATAN DEV] Kredensial admin masih memakai fallback development:');
-    for (const msg of result.errors) {
-      console.warn(`  - ${msg}`);
-    }
+    console.warn('[PERINGATAN DEV] Catatan konfigurasi autentikasi admin (secret sesi sementara aktif):');
+  }
+  for (const msg of result.errors) {
+    console.warn(`  - ${msg}`);
   }
 }
 
@@ -73,18 +83,16 @@ function getSessionSecret(): string {
   return envSecret && envSecret.length >= 32 ? envSecret : DEV_EPHEMERAL_SECRET;
 }
 
-export function getAdminCredentials(): { username: string; password: string } | null {
-  if (process.env.NODE_ENV === 'production') {
-    if (!validateProductionAuthConfig(process.env, true).ok) return null;
-    const username = (process.env.ADMIN_USERNAME ?? '').trim();
-    const password = process.env.ADMIN_PASSWORD ?? '';
-    if (!username || !password) return null;
-    return { username, password };
+export function getAdminCredentials(
+  env: Record<string, string | undefined> = process.env,
+): { username: string; password: string } | null {
+  if (env.NODE_ENV === 'production' && !validateProductionAuthConfig(env, true).ok) {
+    return null;
   }
-  return {
-    username: (process.env.ADMIN_USERNAME || 'admin-ixh').trim(),
-    password: process.env.ADMIN_PASSWORD || 'ixh-spensari-admin',
-  };
+  const username = (env.ADMIN_USERNAME ?? '').trim();
+  const password = env.ADMIN_PASSWORD ?? '';
+  if (!username || !password) return null;
+  return { username, password };
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -97,25 +105,36 @@ function safeEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-export function verifyAdminCredentials(username: string, password: string): boolean {
-  const expected = getAdminCredentials();
+export function verifyAdminCredentials(
+  username: string,
+  password: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const expected = getAdminCredentials(env);
   if (!expected) return false;
   const userOk = safeEqual(username.trim(), expected.username);
   const passOk = safeEqual(password, expected.password);
   return userOk && passOk;
 }
 
-interface SessionPayload {
+export interface SessionPayload {
+  sid: string;
   user: string;
   exp: number;
   csrf: string;
 }
 
-export function createSessionToken(username: string): { token: string; csrf: string } {
+// Daftar sesi aktif di sisi server (sid -> expiry timestamp) agar logout langsung mencabut token lama.
+const activeSessions = new Map<string, number>();
+
+export function createSessionToken(username: string): { token: string; csrf: string; sid: string } {
+  const sid = crypto.randomBytes(16).toString('hex');
   const csrf = crypto.randomBytes(16).toString('hex');
+  const exp = Date.now() + SESSION_TTL_MS;
   const payload: SessionPayload = {
+    sid,
     user: username,
-    exp: Date.now() + SESSION_TTL_MS,
+    exp,
     csrf,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -123,7 +142,28 @@ export function createSessionToken(username: string): { token: string; csrf: str
     .createHmac('sha256', getSessionSecret())
     .update(encoded)
     .digest('base64url');
-  return { token: `${encoded}.${sig}`, csrf };
+  activeSessions.set(sid, exp);
+  return { token: `${encoded}.${sig}`, csrf, sid };
+}
+
+export function revokeSessionById(sid: string | undefined): boolean {
+  if (!sid) return false;
+  return activeSessions.delete(sid);
+}
+
+export function revokeSessionToken(token: string | undefined): boolean {
+  if (!token || !token.includes('.')) return false;
+  const [encoded] = token.split('.');
+  if (!encoded) return false;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as Partial<SessionPayload>;
+    if (typeof parsed.sid === 'string' && parsed.sid) {
+      return activeSessions.delete(parsed.sid);
+    }
+  } catch {
+    // ignore malformed token
+  }
+  return false;
 }
 
 export function verifySessionToken(token: string | undefined): SessionPayload | null {
@@ -140,7 +180,18 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
   if (!safeEqual(sig, expectedSig)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
-    if (!parsed.user || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) {
+    if (
+      !parsed.sid ||
+      !parsed.user ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp < Date.now()
+    ) {
+      if (parsed.sid) activeSessions.delete(parsed.sid);
+      return null;
+    }
+    const activeExp = activeSessions.get(parsed.sid);
+    if (!activeExp || activeExp < Date.now()) {
+      activeSessions.delete(parsed.sid);
       return null;
     }
     return parsed;
@@ -212,6 +263,16 @@ export function clearAdminSessionCookie(res: Response, req?: Request): void {
 export function getAdminSession(req: Request): SessionPayload | null {
   const cookies = parseCookies(req.headers.cookie);
   return verifySessionToken(cookies[SESSION_COOKIE_NAME]);
+}
+
+export function revokeAdminSession(req: Request): boolean {
+  const cookies = parseCookies(req.headers.cookie);
+  const token = cookies[SESSION_COOKIE_NAME];
+  const session = verifySessionToken(token);
+  if (session) {
+    return revokeSessionById(session.sid);
+  }
+  return revokeSessionToken(token);
 }
 
 export function requireAdminAuth(req: Request, res: Response, next: NextFunction): void {
@@ -297,6 +358,9 @@ export function cleanupRateLimitMaps(now: number = Date.now()): void {
     const active = timestamps.filter((ts) => now - ts < LOGIN_WINDOW_MS);
     if (active.length === 0) loginFailures.delete(ip);
     else loginFailures.set(ip, active);
+  }
+  for (const [sid, exp] of activeSessions.entries()) {
+    if (exp < now) activeSessions.delete(sid);
   }
 }
 

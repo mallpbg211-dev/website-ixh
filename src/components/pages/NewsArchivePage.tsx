@@ -33,7 +33,7 @@ import {
   getPublishedTags,
 } from '../../lib/cmsLogic';
 import { AppLink, useRouter } from '../../lib/router';
-import type { ArticleRecord, PublicSitePayload } from '../../lib/types';
+import type { ArticleRecord, PublicArticleSummary, PublicSitePayload } from '../../lib/types';
 import { SafeImage } from '../BrandMark';
 import { ArticleBodyRenderer } from '../news/ArticleBodyRenderer';
 import { PersonAvatar } from '../ui/PersonAvatar';
@@ -47,11 +47,14 @@ function getPageNumber(search: string): number {
   return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
 }
 
-function getReadingTime(article: ArticleRecord): number {
+function getReadingTime(article: ArticleRecord | PublicArticleSummary): number {
   if (typeof article.readingMinutes === 'number' && article.readingMinutes >= 1) {
     return article.readingMinutes;
   }
-  return computeReadingMinutes(countDocWords(getArticleTipTapDoc(article)));
+  if ('body' in article || 'blocks' in article) {
+    return computeReadingMinutes(countDocWords(getArticleTipTapDoc(article)));
+  }
+  return 1;
 }
 
 export function NewsArchivePage({ data }: { data: PublicSitePayload }) {
@@ -572,7 +575,59 @@ export function ArticleDetailPage({
   isPreview = false,
 }: ArticleDetailPageProps) {
   const { settings, articles } = data;
-  const article = previewArticle ?? articles.find((a) => a.slug === slug);
+  const [detailState, setDetailState] = useState<{
+    slug: string;
+    article: ArticleRecord | null;
+    loading: boolean;
+    notFound: boolean;
+  }>(() => ({
+    slug,
+    article: previewArticle ?? null,
+    loading: !isPreview && !previewArticle,
+    notFound: false,
+  }));
+
+  useEffect(() => {
+    if (isPreview) return;
+    if (previewArticle) {
+      setDetailState({ slug, article: previewArticle, loading: false, notFound: false });
+      return;
+    }
+    const controller = new AbortController();
+    setDetailState({
+      slug,
+      article: null,
+      loading: true,
+      notFound: false,
+    });
+    fetch(`/api/public/articles/${encodeURIComponent(slug)}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (res.status === 404) {
+          setDetailState({ slug, article: null, loading: false, notFound: true });
+          return;
+        }
+        if (!res.ok) {
+          throw new Error('Gagal memuat detail artikel.');
+        }
+        const payload = (await res.json()) as { article: ArticleRecord };
+        setDetailState({ slug, article: payload.article, loading: false, notFound: false });
+      })
+      .catch((err) => {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        setDetailState({ slug, article: null, loading: false, notFound: true });
+      });
+    return () => controller.abort();
+  }, [slug, isPreview, previewArticle]);
+
+  const article = isPreview
+    ? previewArticle
+    : detailState.slug === slug
+      ? detailState.article
+      : null;
+  const isLoadingDetail = !isPreview && (detailState.slug !== slug || detailState.loading);
   const articleRef = useRef<HTMLElement | null>(null);
   const [readProgress, setReadProgress] = useState(0);
   const [tocOpen, setTocOpen] = useState(false);
@@ -599,6 +654,25 @@ export function ArticleDetailPage({
       window.removeEventListener('resize', onScroll);
     };
   }, [article, isPreview]);
+
+  if (isLoadingDetail) {
+    return (
+      <div className="bg-white">
+        <div className="max-w-[780px] mx-auto px-5 sm:px-6 pt-8 sm:pt-12 pb-16 space-y-5">
+          <div className="w-40 h-4 rounded bg-slate-200 ixh-skeleton-pulse" />
+          <div className="w-28 h-6 rounded-full bg-slate-200 ixh-skeleton-pulse" />
+          <div className="w-full h-11 rounded-2xl bg-slate-200 ixh-skeleton-pulse" />
+          <div className="w-5/6 h-6 rounded-xl bg-slate-100 ixh-skeleton-pulse" />
+          <div className="aspect-video w-full rounded-2xl bg-slate-200 ixh-skeleton-pulse" />
+          <div className="space-y-3 pt-4">
+            <div className="w-full h-4 rounded bg-slate-100 ixh-skeleton-pulse" />
+            <div className="w-11/12 h-4 rounded bg-slate-100 ixh-skeleton-pulse" />
+            <div className="w-4/5 h-4 rounded bg-slate-100 ixh-skeleton-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!article) {
     return (
@@ -629,7 +703,6 @@ export function ArticleDetailPage({
   const authorDisplay = (article.authorName || article.author || 'Tim Redaksi IX-H').trim();
   const editorDisplay = (article.editorName || '').trim();
   const photographerDisplay = (article.photographer || '').trim();
-  const wordCount = countDocWords(doc);
   const readingMinutes = getReadingTime(article);
 
   const pubTime = new Date(article.publishedAt).getTime();
@@ -640,56 +713,6 @@ export function ArticleDetailPage({
   const tags = (article.tags ?? []).map((t) => t.trim()).filter(Boolean);
   const related = isPreview ? [] : selectRelatedArticles(article, articles, 3);
   const { prev, next } = isPreview ? { prev: null, next: null } : getPrevNextArticles(article, articles);
-
-  const absImageUrl = article.featuredImage
-    ? article.featuredImage.startsWith('http')
-      ? article.featuredImage
-      : `${origin}${article.featuredImage}`
-    : `${origin}/assets/og-ixh-default.jpg`;
-
-  const jsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'NewsArticle',
-    headline: article.title,
-    description: article.seo?.metaDescription || article.excerpt,
-    image: [
-      {
-        '@type': 'ImageObject',
-        url: absImageUrl,
-        ...(article.featuredImageCaption ? { caption: article.featuredImageCaption } : {}),
-      },
-    ],
-    datePublished: article.publishedAt,
-    dateModified: article.updatedAt || article.publishedAt,
-    articleSection: article.category,
-    ...(tags.length > 0 ? { keywords: tags.join(', ') } : {}),
-    wordCount,
-    inLanguage: 'id-ID',
-    author: {
-      '@type': 'Person',
-      name: authorDisplay,
-    },
-    ...(editorDisplay
-      ? {
-          editor: {
-            '@type': 'Person',
-            name: editorDisplay,
-          },
-        }
-      : {}),
-    publisher: {
-      '@type': 'Organization',
-      name: `Kelas ${settings.className} ${settings.schoolName}`,
-      logo: {
-        '@type': 'ImageObject',
-        url: `${origin}/assets/aistudio/logo-ix-h_71f5fb3d.png`,
-      },
-    },
-    mainEntityOfPage: {
-      '@type': 'WebPage',
-      '@id': canonical,
-    },
-  };
 
   return (
     <div className="bg-white">
@@ -707,9 +730,6 @@ export function ArticleDetailPage({
       )}
 
       <article ref={articleRef} className="max-w-[780px] mx-auto px-5 sm:px-6 pt-6 sm:pt-10 pb-14">
-        {!isPreview && (
-          <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
-        )}
 
         {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="text-xs sm:text-[13px] text-slate-600 mb-5 print:hidden">

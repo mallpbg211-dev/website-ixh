@@ -18,12 +18,7 @@ import {
   Target,
   Users,
 } from 'lucide-react';
-import {
-  computeReadingMinutes,
-  countDocWords,
-  formatIndonesianShortDateTimeWib,
-  getArticleTipTapDoc,
-} from '../../lib/articleDoc';
+import { formatIndonesianShortDateTimeWib } from '../../lib/articleDoc';
 import {
   formatShortBadgeDate,
   getPublishedCategories,
@@ -429,7 +424,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                   <div className="col-span-6 space-y-4">
                     <div className="rounded-[36px] overflow-hidden ixh-shadow-card aspect-[3/4]">
                       <SafeImage
-                        src={gallery[0]?.imageUrl}
+                        src={gallery[0]?.thumbUrl || gallery[0]?.largeUrl || gallery[0]?.imageUrl}
                         alt={gallery[0]?.imageAlt || 'Dokumentasi kegiatan kelas IX-H'}
                         aspectClassName="aspect-[3/4]"
                         fallbackLabel="Foto kelas belum tersedia"
@@ -453,7 +448,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                   <div className="col-span-6 space-y-5">
                     <div className="aspect-square rounded-full overflow-hidden ring-[6px] ring-[#F5A31A] ixh-shadow-card">
                       <SafeImage
-                        src={gallery[1]?.imageUrl}
+                        src={gallery[1]?.thumbUrl || gallery[1]?.largeUrl || gallery[1]?.imageUrl}
                         alt={gallery[1]?.imageAlt || 'Aktivitas belajar kelas IX-H'}
                         aspectClassName="aspect-square"
                         fallbackLabel="Foto kelas belum tersedia"
@@ -461,7 +456,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                     </div>
                     <div className="rounded-[32px] overflow-hidden ixh-shadow-card aspect-[4/3]">
                       <SafeImage
-                        src={gallery[2]?.imageUrl}
+                        src={gallery[2]?.thumbUrl || gallery[2]?.largeUrl || gallery[2]?.imageUrl}
                         alt={gallery[2]?.imageAlt || 'Kebersamaan siswa kelas IX-H'}
                         aspectClassName="aspect-[4/3]"
                         fallbackLabel="Foto kelas belum tersedia"
@@ -778,7 +773,9 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
             {latestArticles.length === 1 ? (() => {
               const art = latestArticles[0];
               const readMins =
-                art.readingMinutes ?? computeReadingMinutes(countDocWords(getArticleTipTapDoc(art)));
+                typeof art.readingMinutes === 'number' && art.readingMinutes >= 1
+                  ? art.readingMinutes
+                  : 1;
               return (
                 <Reveal>
                   <article className="group rounded-[28px] bg-white overflow-hidden ixh-shadow-card ixh-card-lift border border-slate-200/80 grid grid-cols-1 md:grid-cols-12">
@@ -830,8 +827,9 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
               >
                 {latestArticles.map((art, idx) => {
                   const readMins =
-                    art.readingMinutes ??
-                    computeReadingMinutes(countDocWords(getArticleTipTapDoc(art)));
+                    typeof art.readingMinutes === 'number' && art.readingMinutes >= 1
+                      ? art.readingMinutes
+                      : 1;
                   return (
                     <Reveal key={art.id} staggerIndex={idx} className="flex">
                       <article className="group w-full rounded-[28px] bg-white overflow-hidden ixh-shadow-card ixh-card-lift border border-slate-200/80 flex flex-col">

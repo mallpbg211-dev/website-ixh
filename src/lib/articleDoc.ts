@@ -1,4 +1,11 @@
-import type { ArticleRecord, ContentBlock, TipTapDoc, TipTapMark, TipTapNode } from './types';
+import type {
+  ArticleRecord,
+  ContentBlock,
+  PublicArticleSummary,
+  TipTapDoc,
+  TipTapMark,
+  TipTapNode,
+} from './types';
 
 export const MAX_TIPTAP_DOC_BYTES = 500 * 1024;
 export const MAX_TIPTAP_DOC_DEPTH = 24;
@@ -303,11 +310,13 @@ export function blocksToTipTapDoc(blocks: ContentBlock[] | undefined | null): Ti
   return content.length > 0 ? { type: 'doc', content } : createEmptyTipTapDoc();
 }
 
-export function getArticleTipTapDoc(article: Pick<ArticleRecord, 'body' | 'blocks'>): TipTapDoc {
+export function getArticleTipTapDoc(
+  article: Pick<Partial<ArticleRecord>, 'body' | 'blocks'>,
+): TipTapDoc {
   if (article.body && article.body.type === 'doc' && Array.isArray(article.body.content)) {
     return article.body;
   }
-  return blocksToTipTapDoc(article.blocks);
+  return blocksToTipTapDoc(article.blocks ?? []);
 }
 
 const ALLOWED_MARKS = new Set([
@@ -971,11 +980,11 @@ export function hexContrastRatio(fgHex: string, bgHex = '#FFFFFF'): number {
   return Number(((lighter + 0.05) / (darker + 0.05)).toFixed(2));
 }
 
-export function selectRelatedArticles(
-  current: ArticleRecord,
-  all: ArticleRecord[],
+export function selectRelatedArticles<T extends PublicArticleSummary>(
+  current: Pick<PublicArticleSummary, 'id' | 'slug' | 'category' | 'tags'>,
+  all: T[],
   limit = 3,
-): ArticleRecord[] {
+): T[] {
   const currentTags = new Set((current.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean));
   const currentCat = (current.category ?? '').trim().toLowerCase();
 
@@ -998,10 +1007,10 @@ export function selectRelatedArticles(
   return scored.slice(0, limit).map((s) => s.art);
 }
 
-export function getPrevNextArticles(
-  current: ArticleRecord,
-  all: ArticleRecord[],
-): { prev: ArticleRecord | null; next: ArticleRecord | null } {
+export function getPrevNextArticles<T extends PublicArticleSummary>(
+  current: Pick<PublicArticleSummary, 'id' | 'slug'>,
+  all: T[],
+): { prev: T | null; next: T | null } {
   const sorted = [...all].sort(
     (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime(),
   );

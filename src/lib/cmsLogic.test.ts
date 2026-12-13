@@ -14,10 +14,12 @@ import {
   sanitizePublicDirectory,
   searchSiteContent,
   slugify,
+  toPublicArticleSummary,
   validateGuestbookInput,
   validateInstagramHandle,
   validateStructureHierarchy,
 } from './cmsLogic';
+import { renderRouteBodyHtml } from './ssrRenderer';
 import type { ArticleRecord, ClassOfficerRecord, SiteSettings, StudentRecord } from './types';
 
 function makeArticle(overrides: Partial<ArticleRecord> = {}): ArticleRecord {
@@ -380,9 +382,105 @@ test('resolveRouteMetaAndStatus returns real 404 status for unknown routes and m
   assert.equal(missingPage.status, 404);
   assert.equal(missingPage.noIndex, true);
 
-  const sampleHtml = `<html><head><title>Old</title><meta name="description" content="old" /><meta property="og:title" content="old" /><meta property="og:description" content="old" /><meta property="og:image" content="old" /><meta name="twitter:image" content="old" /><link rel="canonical" href="old" /></head><body></body></html>`;
+  const sampleHtml = `<html><head><title>Old</title><meta name="description" content="old" /><meta property="og:title" content="old" /><meta property="og:description" content="old" /><meta property="og:image" content="old" /><meta name="twitter:image" content="old" /><link rel="canonical" href="old" /></head><body><div id="root"></div></body></html>`;
   const injected = injectRouteHeadIntoHtml(sampleHtml, missingPage);
   assert.match(injected, /<title>404 Halaman Tidak Ditemukan \| Kelas IX-H<\/title>/);
   assert.match(injected, /<meta name="robots" content="noindex, nofollow" \/>/);
+
+  const injectedHome = injectRouteHeadIntoHtml(sampleHtml, homeMeta, '<main><h1>IX-H</h1></main>');
+  assert.match(injectedHome, /<script type="application\/ld\+json">.*"@type":"WebSite".*<\/script>/);
+  assert.match(injectedHome, /<div id="root"><main><h1>IX-H<\/h1><\/main><\/div>/);
+
+  const injectedArt = injectRouteHeadIntoHtml(sampleHtml, artMeta);
+  assert.match(injectedArt, /<script type="application\/ld\+json">.*"@type":"NewsArticle".*<\/script>/);
 });
+
+test('toPublicArticleSummary strips full body/blocks/revisions while retaining summary metadata', () => {
+  const full = makeArticle({
+    readingMinutes: undefined,
+    revisions: [
+      { timestamp: '2026-08-17T08:00:00.000Z', summary: 'x', editor: 'Admin' },
+    ],
+    legacyBlocksBackup: [{ id: 'old', type: 'paragraph', text: 'lama' }],
+    body: {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Konten lengkap artikel IX-H.' }] }],
+    },
+  });
+  const summary = toPublicArticleSummary(full);
+  assert.equal(summary.slug, full.slug);
+  assert.equal(summary.title, full.title);
+  assert.equal(summary.readingMinutes, 1);
+  assert.equal('body' in summary, false);
+  assert.equal('blocks' in summary, false);
+  assert.equal('revisions' in summary, false);
+  assert.equal('legacyBlocksBackup' in summary, false);
+});
+
+test('renderRouteBodyHtml renders full escaped article SSR content and public route HTML', () => {
+  const settings = {
+    siteOrigin: 'https://ixh-hub.my.id',
+    className: 'IX-H',
+    schoolName: 'SMPN 1 Bojongsari',
+    schoolShortName: 'SPENSARI',
+    tagline: 'Together We Learn, Together We Grow',
+    heroEyebrow: 'Kelas Resmi',
+    heroTitleLine1: 'Together We Learn,',
+    heroTitleLine2: 'Together We Grow',
+    heroIntro: 'Portal resmi kelas IX-H.',
+    aboutIntro: 'Profil resmi kelas IX-H.',
+    vision: 'Berprestasi.',
+    mission: ['Belajar aktif'],
+    homeroomTeacher: 'Ibu Nunung, S.Pd',
+    studentCount: 32,
+  } as SiteSettings;
+  const article = makeArticle({
+    slug: 'ssr-artikel',
+    title: 'Judul <script>alert(1)</script> SSR',
+    body: {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Bagian Pertama' }] },
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'Isi paragraf lengkap untuk crawler & tanpa JS.',
+              marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }],
+            },
+          ],
+        },
+      ],
+    },
+  });
+
+  const articleHtml = renderRouteBodyHtml('/berita/ssr-artikel', {
+    settings,
+    articles: [article],
+    events: [],
+    students: [],
+    structure: [],
+    gallery: [],
+    guestbook: [],
+  });
+  assert.match(articleHtml, /<h1>Judul &lt;script&gt;alert\(1\)&lt;\/script&gt; SSR<\/h1>/);
+  assert.match(articleHtml, /<h2(?:\s+[^>]*)?>Bagian Pertama<\/h2>/);
+  assert.match(articleHtml, /Isi paragraf lengkap untuk crawler &amp; tanpa JS\./);
+  assert.doesNotMatch(articleHtml, /javascript:alert/);
+  assert.doesNotMatch(articleHtml, /<script/);
+
+  const homeHtml = renderRouteBodyHtml('/', {
+    settings,
+    articles: [article],
+    events: [],
+    students: [],
+    structure: [],
+    gallery: [],
+    guestbook: [],
+  });
+  assert.match(homeHtml, /Together We Learn/);
+  assert.match(homeHtml, /\/berita\/ssr-artikel/);
+});
+
 

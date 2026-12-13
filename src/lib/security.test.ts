@@ -2,9 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   checkLoginRateLimit,
+  createSessionToken,
+  getAdminCredentials,
   recordLoginFailure,
   resetLoginFailures,
+  revokeSessionById,
+  revokeSessionToken,
   validateProductionAuthConfig,
+  verifyAdminCredentials,
+  verifySessionToken,
 } from '../../server/auth';
 import {
   isSafeUrl,
@@ -72,6 +78,67 @@ test('login rate limiter blocks after 5 failed attempts within 15 minutes with r
   assert.deepEqual(afterWindow, { allowed: true });
 
   resetLoginFailures(testIp);
+});
+
+test('getAdminCredentials and verifyAdminCredentials disable admin auth when .env is unset (no fallback creds)', () => {
+  assert.equal(getAdminCredentials({ NODE_ENV: 'development' }), null);
+  assert.equal(getAdminCredentials({ NODE_ENV: 'production' }), null);
+  assert.equal(
+    verifyAdminCredentials('admin-ixh', 'ixh-spensari-admin', { NODE_ENV: 'development' }),
+    false,
+  );
+  assert.equal(
+    verifyAdminCredentials('admin-ixh', 'ixh-spensari-admin', {
+      NODE_ENV: 'production',
+      ADMIN_USERNAME: 'admin-ixh',
+      ADMIN_PASSWORD: 'ixh-spensari-admin',
+      ADMIN_SESSION_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef',
+    }),
+    false,
+  );
+  assert.equal(
+    verifyAdminCredentials('operator-ixh', 'StrongPassword#2026', {
+      NODE_ENV: 'development',
+      ADMIN_USERNAME: 'operator-ixh',
+      ADMIN_PASSWORD: 'StrongPassword#2026',
+    }),
+    true,
+  );
+});
+
+test('server-side session revocation immediately invalidates revoked tokens', () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevUser = process.env.ADMIN_USERNAME;
+  const prevPass = process.env.ADMIN_PASSWORD;
+  const prevSecret = process.env.ADMIN_SESSION_SECRET;
+
+  process.env.NODE_ENV = 'development';
+  process.env.ADMIN_USERNAME = 'operator-ixh';
+  process.env.ADMIN_PASSWORD = 'StrongPassword#2026';
+  process.env.ADMIN_SESSION_SECRET = '0123456789abcdef0123456789abcdef0123456789abcdef';
+
+  try {
+    const s1 = createSessionToken('operator-ixh');
+    const s2 = createSessionToken('operator-ixh');
+    assert.ok(verifySessionToken(s1.token)?.sid === s1.sid);
+    assert.ok(verifySessionToken(s2.token)?.sid === s2.sid);
+
+    assert.equal(revokeSessionById(s1.sid), true);
+    assert.equal(verifySessionToken(s1.token), null);
+    assert.ok(verifySessionToken(s2.token)?.sid === s2.sid);
+
+    assert.equal(revokeSessionToken(s2.token), true);
+    assert.equal(verifySessionToken(s2.token), null);
+  } finally {
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    if (prevUser === undefined) delete process.env.ADMIN_USERNAME;
+    else process.env.ADMIN_USERNAME = prevUser;
+    if (prevPass === undefined) delete process.env.ADMIN_PASSWORD;
+    else process.env.ADMIN_PASSWORD = prevPass;
+    if (prevSecret === undefined) delete process.env.ADMIN_SESSION_SECRET;
+    else process.env.ADMIN_SESSION_SECRET = prevSecret;
+  }
 });
 
 test('isSafeUrl permits only http(s) or internal /uploads and /assets paths', () => {
