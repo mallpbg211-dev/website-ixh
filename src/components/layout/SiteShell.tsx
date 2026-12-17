@@ -198,9 +198,17 @@ export function SiteShell({ data, children }: SiteShellProps) {
           <AppLink
             href="/"
             aria-label="Beranda IX-H SMPN 1 Bojongsari"
-            className="shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#245A92] rounded-lg"
+            className="shrink-0 inline-flex items-center gap-2.5 sm:gap-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#245A92] rounded-lg"
           >
             <BrandMark variant="light" size="header" />
+            <span className="flex flex-col leading-tight">
+              <span className="text-sm sm:text-base font-extrabold tracking-tight text-[#17365D] whitespace-nowrap">
+                KELAS IX-H
+              </span>
+              <span className="text-[10px] sm:text-[11px] font-bold tracking-wider text-[#245A92] whitespace-nowrap">
+                SMPN 1 BOJONGSARI
+              </span>
+            </span>
           </AppLink>
 
           <nav aria-label="Navigasi utama" className="hidden xl:flex items-center gap-6">
