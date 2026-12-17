@@ -16,8 +16,11 @@ import {
   isSafeUrl,
   validateArticleInput,
   validateEventInput,
+  validateGoogleMapsUrl,
   validateSettingsInput,
+  validateSocialShowcaseInput,
 } from './cmsLogic';
+import { buildCspDirectives } from '../../server/videoUpload';
 
 test('validateProductionAuthConfig rejects missing, placeholder, and short secrets in production', () => {
   const empty = validateProductionAuthConfig({}, true);
@@ -222,5 +225,56 @@ test('validateSettingsInput checks required fields, integer studentCount, and sa
       classStartDate: '2026-07-13',
     }).valid,
     true,
+  );
+});
+
+test('buildCspDirectives configures self mediaSrc, YouTube scriptSrc, and youtube-nocookie frameSrc', () => {
+  const prod = buildCspDirectives(true);
+  assert.deepEqual(prod.mediaSrc, ["'self'"]);
+  assert.equal(prod.scriptSrc.includes('https://www.youtube.com'), true);
+  assert.equal(prod.frameSrc.includes('https://www.youtube-nocookie.com'), true);
+  assert.equal(prod.scriptSrc.includes("'unsafe-eval'"), false);
+});
+
+test('validateGoogleMapsUrl and validateSocialShowcaseInput reject unsafe protocols, spoofing hosts, and remote screenshots', () => {
+  assert.equal(validateGoogleMapsUrl('https://maps.app.goo.gl/abc123').valid, true);
+  assert.equal(validateGoogleMapsUrl('https://www.google.com/maps/place/SMPN+1+Bojongsari').valid, true);
+  assert.equal(validateGoogleMapsUrl('http://maps.app.goo.gl/abc123').valid, false);
+  assert.equal(validateGoogleMapsUrl('javascript:alert(1)').valid, false);
+  assert.equal(validateGoogleMapsUrl('https://maps.google.com.evil.example/maps').valid, false);
+  assert.equal(validateGoogleMapsUrl('https://www.google.com/search?q=maps').valid, false);
+
+  assert.equal(
+    validateSocialShowcaseInput('instagram', {
+      enabled: true,
+      profileUrl: 'https://www.instagram.com/9h_spendaboj/',
+      screenshotUrl: '/uploads/ig-feed.webp',
+      altText: 'IG IX-H',
+    }).valid,
+    true,
+  );
+  assert.equal(
+    validateSocialShowcaseInput('tiktok', {
+      enabled: true,
+      profileUrl: 'https://vm.tiktok.com/ZM12345/',
+      screenshotUrl: '/uploads/tt-feed.jpg',
+    }).valid,
+    true,
+  );
+  assert.equal(
+    validateSocialShowcaseInput('instagram', {
+      enabled: true,
+      profileUrl: 'https://instagram.com.evil.example/9h',
+      screenshotUrl: '/uploads/ig.webp',
+    }).valid,
+    false,
+  );
+  assert.equal(
+    validateSocialShowcaseInput('tiktok', {
+      enabled: true,
+      profileUrl: 'https://tiktok.com/@9h',
+      screenshotUrl: 'https://evil.example/tracker.jpg',
+    }).valid,
+    false,
   );
 });

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ChevronDown,
+  ExternalLink,
   Instagram,
   Mail,
   MapPin,
@@ -136,8 +137,8 @@ export function SiteShell({ data, children }: SiteShellProps) {
 
       {/* Utility Top Bar (Desktop 1024px+) */}
       <div className="hidden lg:block bg-[#17365D] text-white text-xs print:hidden">
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12 h-11 flex items-center justify-between gap-6">
-          <div className="flex items-center gap-3 bg-[#F5A31A] text-[#17365D] h-full px-5 -ml-2 font-bold">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12 h-10 flex items-center justify-between gap-6">
+          <div className="flex items-center gap-3 bg-[#F5A31A] text-[#17365D] h-full px-4 font-bold">
             <span className="whitespace-nowrap">Ikuti Kami:</span>
             <div className="flex items-center gap-1.5">
               {settings.instagramUrl && (
@@ -191,10 +192,10 @@ export function SiteShell({ data, children }: SiteShellProps) {
       {/* Main Sticky Header */}
       <header
         className={`sticky top-0 z-40 bg-white transition-all duration-200 border-b border-slate-100 print:hidden ${
-          scrolled ? 'py-2 shadow-[0_8px_30px_rgba(23,54,93,0.08)]' : 'py-3'
+          scrolled ? 'py-2 shadow-[0_8px_30px_rgba(23,54,93,0.08)]' : 'py-2.5 sm:py-3'
         }`}
       >
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12 flex items-center justify-between gap-6">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12 flex items-center justify-between gap-4 sm:gap-6">
           <AppLink
             href="/"
             aria-label="Beranda IX-H SMPN 1 Bojongsari"
@@ -319,12 +320,12 @@ export function SiteShell({ data, children }: SiteShellProps) {
             </AppLink>
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Cari konten situs"
-              className="w-11 h-11 rounded-full border border-slate-200 text-[#17365D] hover:bg-[#EAF1F8] hover:border-[#3978B9]/40 inline-flex items-center justify-center transition-colors cursor-pointer"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border border-slate-200 text-[#17365D] hover:bg-[#EAF1F8] hover:border-[#3978B9]/40 inline-flex items-center justify-center transition-colors cursor-pointer"
             >
               <Search size={18} aria-hidden="true" />
             </button>
@@ -340,7 +341,7 @@ export function SiteShell({ data, children }: SiteShellProps) {
               onClick={() => setDrawerOpen(true)}
               aria-label="Buka menu navigasi"
               aria-expanded={drawerOpen}
-              className="xl:hidden w-11 h-11 rounded-xl bg-[#17365D] text-white inline-flex items-center justify-center hover:bg-[#0F2542] transition-colors cursor-pointer"
+              className="xl:hidden w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#17365D] text-white inline-flex items-center justify-center hover:bg-[#0F2542] transition-colors cursor-pointer"
             >
               <Menu size={20} aria-hidden="true" />
             </button>
@@ -419,6 +420,18 @@ export function SiteShell({ data, children }: SiteShellProps) {
                 <Mail size={14} className="text-[#245A92] shrink-0" aria-hidden="true" />
                 <span>{settings.classEmail}</span>
               </p>
+              {settings.mapsUrl && (
+                <a
+                  href={settings.mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#EAF1F8] hover:bg-[#17365D] text-[#17365D] hover:text-white px-3.5 py-2 text-xs font-bold transition-colors"
+                >
+                  <MapPin size={13} aria-hidden="true" />
+                  <span>Buka di Google Maps</span>
+                  <ExternalLink size={12} aria-hidden="true" />
+                </a>
+              )}
             </div>
           </div>
         </div>
@@ -505,10 +518,10 @@ export function SiteShell({ data, children }: SiteShellProps) {
       </main>
 
       {/* Compact 3-Column Dark Footer */}
-      <footer className="bg-[#0F2542] text-white pt-10 pb-6 print:hidden">
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
+      <footer className="bg-[#0F2542] text-white pt-8 sm:pt-10 pb-6 print:hidden">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
           <div
-            className={`grid grid-cols-1 gap-8 pb-8 border-b border-white/10 ${
+            className={`grid grid-cols-1 gap-7 sm:gap-8 pb-7 sm:pb-8 border-b border-white/10 ${
               latestTwoArticles.length > 0 ? 'md:grid-cols-3' : 'md:grid-cols-2'
             }`}
           >
@@ -587,6 +600,20 @@ export function SiteShell({ data, children }: SiteShellProps) {
                   <ArrowRight size={14} aria-hidden="true" />
                 </AppLink>
               </div>
+              {settings.mapsUrl && (
+                <div className="mt-2">
+                  <a
+                    href={settings.mapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 min-h-[44px] rounded-full bg-white/10 hover:bg-[#F5A31A] text-white hover:text-[#17365D] px-4 py-2 text-xs font-bold transition-colors"
+                  >
+                    <MapPin size={14} className="shrink-0" aria-hidden="true" />
+                    <span>Buka di Google Maps</span>
+                    <ExternalLink size={12} className="shrink-0" aria-hidden="true" />
+                  </a>
+                </div>
+              )}
               {/* Ikon media sosial khusus layar < lg (desktop sudah tersedia di top bar) */}
               <div className="mt-3 flex items-center gap-2.5 lg:hidden">
                 {settings.instagramUrl && (
@@ -615,16 +642,10 @@ export function SiteShell({ data, children }: SiteShellProps) {
             </div>
           </div>
 
-          <div className="pt-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-white/75">
+          <div className="pt-5 text-xs text-white/75 text-center sm:text-left">
             <p>
               &copy; {new Date().getFullYear()} Kelas {settings.className} {settings.schoolName} ({settings.schoolShortName}). Seluruh hak cipta dilindungi.
             </p>
-            <a
-              href="/sitemap.xml"
-              className="inline-flex items-center min-h-[44px] px-2 hover:text-[#F5A31A] transition-colors"
-            >
-              Sitemap
-            </a>
           </div>
         </div>
       </footer>

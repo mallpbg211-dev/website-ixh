@@ -301,9 +301,39 @@ const GUESTBOOK_WINDOW_MS = 60_000;
 const GUESTBOOK_MAX_REQUESTS = 5;
 const LOGIN_WINDOW_MS = 15 * 60_000;
 const LOGIN_MAX_FAILURES = 5;
+const VIDEO_UPLOAD_WINDOW_MS = 15 * 60_000;
+const VIDEO_UPLOAD_MAX_REQUESTS = 10;
 
 const guestbookHits = new Map<string, number[]>();
 const loginFailures = new Map<string, number[]>();
+const videoUploadHits = new Map<string, number[]>();
+
+export function checkVideoUploadRateLimit(ip: string, now: number = Date.now()): boolean {
+  const recent = (videoUploadHits.get(ip) ?? []).filter(
+    (ts) => now - ts < VIDEO_UPLOAD_WINDOW_MS,
+  );
+  if (recent.length >= VIDEO_UPLOAD_MAX_REQUESTS) {
+    videoUploadHits.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  videoUploadHits.set(ip, recent);
+  return true;
+}
+
+export function getVideoUploadMaxMb(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const raw = Number(env.VIDEO_MAX_MB);
+  if (!Number.isFinite(raw) || raw < 1) return 50;
+  return Math.min(500, Math.floor(raw));
+}
+
+export function getVideoUploadMaxBytes(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  return getVideoUploadMaxMb(env) * 1024 * 1024;
+}
 
 export function checkGuestbookRateLimit(ip: string, now: number = Date.now()): boolean {
   const recent = (guestbookHits.get(ip) ?? []).filter((ts) => now - ts < GUESTBOOK_WINDOW_MS);
@@ -358,6 +388,11 @@ export function cleanupRateLimitMaps(now: number = Date.now()): void {
     const active = timestamps.filter((ts) => now - ts < LOGIN_WINDOW_MS);
     if (active.length === 0) loginFailures.delete(ip);
     else loginFailures.set(ip, active);
+  }
+  for (const [ip, timestamps] of videoUploadHits.entries()) {
+    const active = timestamps.filter((ts) => now - ts < VIDEO_UPLOAD_WINDOW_MS);
+    if (active.length === 0) videoUploadHits.delete(ip);
+    else videoUploadHits.set(ip, active);
   }
   for (const [sid, exp] of activeSessions.entries()) {
     if (exp < now) activeSessions.delete(sid);
@@ -468,6 +503,33 @@ export function validateUploadedDocumentBuffer(
   return {
     valid: false,
     error: 'Isi berkas tidak cocok dengan ekstensi dokumen yang dipilih.',
+  };
+}
+
+export function validateVideoMagicBytes(
+  buffer: Buffer,
+): { valid: true; ext: 'mp4' | 'webm'; mime: 'video/mp4' | 'video/webm' } | { valid: false; error: string } {
+  // WebM: EBML header 1A 45 DF A3
+  const isWebm =
+    buffer.length >= 4 &&
+    buffer[0] === 0x1a &&
+    buffer[1] === 0x45 &&
+    buffer[2] === 0xdf &&
+    buffer[3] === 0xa3;
+
+  if (isWebm) {
+    return { valid: true, ext: 'webm', mime: 'video/webm' };
+  }
+
+  // MP4: 'ftyp' at byte offset 4..8
+  const isMp4 = buffer.length >= 12 && buffer.toString('ascii', 4, 8) === 'ftyp';
+  if (isMp4) {
+    return { valid: true, ext: 'mp4', mime: 'video/mp4' };
+  }
+
+  return {
+    valid: false,
+    error: 'Format berkas video tidak valid. Hanya berkas MP4 atau WebM asli yang diizinkan.',
   };
 }
 

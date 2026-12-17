@@ -7,10 +7,13 @@ import {
   ChevronRight,
   Clock,
   Compass,
+  ExternalLink,
   FolderOpen,
   Images,
+  Instagram,
   Mail,
   MapPin,
+  Music2,
   Newspaper,
   Phone,
   Quote,
@@ -21,7 +24,11 @@ import {
 import { formatIndonesianShortDateTimeWib } from '../../lib/articleDoc';
 import {
   formatShortBadgeDate,
+  formatShowcaseUpdatedMonthYear,
+  getDefaultShowcaseAltText,
+  getGalleryMediaType,
   getPublishedCategories,
+  isSocialShowcaseVisible,
 } from '../../lib/cmsLogic';
 import {
   computeDaysTogether,
@@ -68,9 +75,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
   const pageVisible = usePageVisibility();
 
   const [heroIndex, setHeroIndex] = useState(0);
-  const [heroCtaVisible, setHeroCtaVisible] = useState(
-    () => prefersReduced || settings.mottoAnimationEnabled === false,
-  );
+  const [heroCtaVisible, setHeroCtaVisible] = useState(true);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [quoteIdx, setQuoteIdx] = useState(0);
   const [quotesPaused, setQuotesPaused] = useState(false);
@@ -89,9 +94,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
   const quotesInView = useInView(quotesSectionRef, { threshold: 0.05 });
 
   useEffect(() => {
-    if (prefersReduced || settings.mottoAnimationEnabled === false) {
-      setHeroCtaVisible(true);
-    }
+    setHeroCtaVisible(true);
   }, [prefersReduced, settings.mottoAnimationEnabled]);
 
   useEffect(() => {
@@ -193,6 +196,43 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
   );
 
   const publishedCategories = useMemo(() => getPublishedCategories(articles), [articles]);
+  const photoGallery = useMemo(
+    () => gallery.filter((g) => getGalleryMediaType(g) === 'photo'),
+    [gallery],
+  );
+  const socialShowcaseItems = useMemo(() => {
+    const items: Array<{
+      platform: 'instagram' | 'tiktok';
+      title: string;
+      handle: string;
+      ctaLabel: string;
+      config: NonNullable<PublicSitePayload['settings']['instagramShowcase']>;
+    }> = [];
+    if (isSocialShowcaseVisible(settings.instagramShowcase) && settings.instagramShowcase) {
+      items.push({
+        platform: 'instagram',
+        title: 'Instagram Kelas',
+        handle: settings.instagramHandle || '@9h_spendaboj',
+        ctaLabel: 'Buka Instagram',
+        config: settings.instagramShowcase,
+      });
+    }
+    if (isSocialShowcaseVisible(settings.tiktokShowcase) && settings.tiktokShowcase) {
+      items.push({
+        platform: 'tiktok',
+        title: 'TikTok Kelas',
+        handle: settings.tiktokHandle || '@9h_spendaboj',
+        ctaLabel: 'Ikuti di TikTok',
+        config: settings.tiktokShowcase,
+      });
+    }
+    return items;
+  }, [
+    settings.instagramShowcase,
+    settings.tiktokShowcase,
+    settings.instagramHandle,
+    settings.tiktokHandle,
+  ]);
 
   const statItems = useMemo(() => {
     const items = [
@@ -268,7 +308,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
       {/* Hero */}
       <section
         ref={heroSectionRef}
-        className="relative bg-[#17365D] min-h-[560px] lg:min-h-[640px] flex items-center pb-28 sm:pb-32 pt-16 overflow-hidden"
+        className="relative bg-[#17365D] min-h-[430px] sm:min-h-[540px] lg:min-h-[620px] flex items-center pb-16 sm:pb-24 lg:pb-28 pt-8 sm:pt-12 lg:pt-14 overflow-hidden"
       >
         {activeSlide && (
           <OptimizedHeroImage
@@ -283,13 +323,13 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
         )}
         <div className="ixh-hero-overlay absolute inset-0" aria-hidden="true" />
 
-        <div className="relative z-10 max-w-[1280px] w-full mx-auto px-6 lg:px-12">
+        <div className="relative z-10 max-w-[1280px] w-full mx-auto px-4 sm:px-6 lg:px-12">
           <div className="max-w-2xl">
-            <span className="inline-block text-xs sm:text-sm font-bold uppercase tracking-[0.08em] text-[#F5A31A] mb-3.5">
+            <span className="inline-block text-xs sm:text-sm font-bold uppercase tracking-[0.08em] text-[#F5A31A] mb-2.5 sm:mb-3.5">
               {settings.heroEyebrow}
             </span>
 
-            <h1 className="text-[clamp(2.4rem,5.8vw,4.5rem)] font-extrabold text-white leading-[1.08] tracking-tight">
+            <h1 className="text-[clamp(2rem,7.2vw,4.5rem)] font-extrabold text-white leading-[1.08] tracking-tight">
               <MottoSwap
                 line1={settings.heroTitleLine1}
                 line2={settings.heroTitleLine2}
@@ -300,12 +340,12 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
               />
             </h1>
 
-            <p className="mt-4 text-base sm:text-lg text-white/92 leading-relaxed max-w-xl">
+            <p className="mt-3 sm:mt-4 text-[15px] sm:text-lg text-white/92 leading-relaxed max-w-xl">
               {settings.heroIntro}
             </p>
 
             <div
-              className={`mt-8 flex flex-wrap items-center gap-4 transition-all duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              className={`mt-5 sm:mt-8 flex flex-wrap items-center gap-3 sm:gap-4 transition-all duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 heroCtaVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'
               }`}
             >
@@ -343,9 +383,9 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
       </section>
 
       {/* Feature cards */}
-      <section aria-label="Navigasi cepat fitur kelas" className="relative z-20 -mt-12 sm:-mt-20 lg:-mt-24 pb-10 lg:pb-14 bg-white">
+      <section aria-label="Navigasi cepat fitur kelas" className="relative z-20 -mt-9 sm:-mt-16 lg:-mt-24 pb-8 sm:pb-12 bg-white">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-6">
             {featureCards.map((card, idx) => (
               <Reveal key={card.num} staggerIndex={idx}>
                 <SpotlightCard
@@ -354,24 +394,24 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                 >
                   <AppLink
                     href={card.href}
-                    className="group relative z-10 h-full p-4 sm:p-7 flex flex-col justify-between"
+                    className="group relative z-10 h-full p-3.5 sm:p-7 flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2 sm:gap-4">
-                        <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-[#17365D] text-white group-hover:bg-[#F5A31A] group-hover:text-[#17365D] inline-flex items-center justify-center transition-colors shrink-0">
+                        <div className="w-10 h-10 sm:w-14 sm:h-14 rounded-full bg-[#17365D] text-white group-hover:bg-[#F5A31A] group-hover:text-[#17365D] inline-flex items-center justify-center transition-colors shrink-0">
                           {card.icon}
                         </div>
                         <span
                           aria-hidden="true"
-                          className="text-3xl sm:text-5xl font-extrabold text-[#17365D]/[0.11] leading-none select-none tabular-nums"
+                          className="text-2xl sm:text-5xl font-extrabold text-[#17365D]/[0.11] leading-none select-none tabular-nums"
                         >
                           {card.num}
                         </span>
                       </div>
-                      <h2 className="mt-4 sm:mt-5 text-base sm:text-xl font-extrabold text-[#17365D] group-hover:text-[#245A92] transition-colors">
+                      <h2 className="mt-2.5 sm:mt-5 text-[15px] sm:text-xl font-extrabold text-[#17365D] group-hover:text-[#245A92] transition-colors">
                         {card.title}
                       </h2>
-                      <p className="mt-1.5 sm:mt-2 text-sm text-[#334155] leading-relaxed">{card.desc}</p>
+                      <p className="mt-1 sm:mt-2 text-xs sm:text-sm text-[#334155] leading-snug sm:leading-relaxed">{card.desc}</p>
                     </div>
                   </AppLink>
                 </SpotlightCard>
@@ -385,17 +425,17 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
       <section
         id="lambang-3d"
         ref={monumentSectionRef}
-        className="scroll-mt-24 py-14 lg:py-20 bg-[#EAF1F8]"
+        className="scroll-mt-24 py-10 sm:py-14 lg:py-20 bg-[#EAF1F8]"
       >
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-          <div className="max-w-2xl mx-auto text-center mb-10">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+          <div className="max-w-2xl mx-auto text-center mb-6 sm:mb-10">
             <EyebrowHeading
               eyebrow="Eksplorasi 3D interaktif"
               lead="Monumen 3D"
               highlight="Lambang IX-H"
               align="center"
             />
-            <p className="mt-4 text-sm sm:text-base text-[#334155] leading-relaxed">
+            <p className="mt-3 sm:mt-4 text-sm sm:text-base text-[#334155] leading-relaxed">
               Jelajahi bentuk tiga dimensi dari lambang resmi kelas IX-H, terdiri atas buku pengetahuan, empat bilah keteguhan, bintang kompas, dan {settings.studentCount} bintang siswa yang mengorbit bersama.
             </p>
           </div>
@@ -415,30 +455,30 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
       </section>
 
       {/* Tentang Kami */}
-      <section className="py-16 lg:py-20 bg-white overflow-hidden">
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-          <div className={gallery.length >= 3 ? 'grid grid-cols-1 lg:grid-cols-12 gap-12 items-center' : 'max-w-4xl mx-auto'}>
-            {gallery.length >= 3 && (
+      <section className="py-10 sm:py-14 lg:py-20 bg-white overflow-hidden">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+          <div className={photoGallery.length >= 3 ? 'grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center' : 'max-w-4xl mx-auto'}>
+            {photoGallery.length >= 3 && (
               <div className="lg:col-span-6">
-                <div className="grid grid-cols-12 gap-4 items-center">
-                  <div className="col-span-6 space-y-4">
-                    <div className="rounded-[36px] overflow-hidden ixh-shadow-card aspect-[3/4]">
+                <div className="grid grid-cols-12 gap-3 sm:gap-4 items-center">
+                  <div className="col-span-6 space-y-3 sm:space-y-4">
+                    <div className="rounded-3xl sm:rounded-[36px] overflow-hidden ixh-shadow-card aspect-[3/4]">
                       <SafeImage
-                        src={gallery[0]?.thumbUrl || gallery[0]?.largeUrl || gallery[0]?.imageUrl}
-                        alt={gallery[0]?.imageAlt || 'Dokumentasi kegiatan kelas IX-H'}
+                        src={photoGallery[0]?.thumbUrl || photoGallery[0]?.largeUrl || photoGallery[0]?.imageUrl}
+                        alt={photoGallery[0]?.imageAlt || 'Dokumentasi kegiatan kelas IX-H'}
                         aspectClassName="aspect-[3/4]"
                         fallbackLabel="Foto kelas belum tersedia"
                       />
                     </div>
-                    <div className="rounded-[24px] bg-[#F5A31A] text-[#17365D] p-5 ixh-shadow-card flex items-center gap-3.5">
-                      <div className="w-12 h-12 rounded-full bg-[#17365D] text-white inline-flex items-center justify-center shrink-0">
-                        <Users size={22} aria-hidden="true" />
+                    <div className="rounded-2xl sm:rounded-[24px] bg-[#F5A31A] text-[#17365D] p-3.5 sm:p-5 ixh-shadow-card flex items-center gap-3">
+                      <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#17365D] text-white inline-flex items-center justify-center shrink-0">
+                        <Users size={20} aria-hidden="true" />
                       </div>
-                      <div>
-                        <p className="text-xl font-extrabold leading-none tabular-nums">
+                      <div className="min-w-0">
+                        <p className="text-base sm:text-xl font-extrabold leading-none tabular-nums">
                           {settings.studentCount} Siswa
                         </p>
-                        <p className="text-xs font-bold mt-1">
+                        <p className="text-[11px] sm:text-xs font-bold mt-1 truncate">
                           Periode {settings.academicPeriod}
                         </p>
                       </div>
@@ -448,16 +488,16 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                   <div className="col-span-6 space-y-5">
                     <div className="aspect-square rounded-full overflow-hidden ring-[6px] ring-[#F5A31A] ixh-shadow-card">
                       <SafeImage
-                        src={gallery[1]?.thumbUrl || gallery[1]?.largeUrl || gallery[1]?.imageUrl}
-                        alt={gallery[1]?.imageAlt || 'Aktivitas belajar kelas IX-H'}
+                        src={photoGallery[1]?.thumbUrl || photoGallery[1]?.largeUrl || photoGallery[1]?.imageUrl}
+                        alt={photoGallery[1]?.imageAlt || 'Aktivitas belajar kelas IX-H'}
                         aspectClassName="aspect-square"
                         fallbackLabel="Foto kelas belum tersedia"
                       />
                     </div>
                     <div className="rounded-[32px] overflow-hidden ixh-shadow-card aspect-[4/3]">
                       <SafeImage
-                        src={gallery[2]?.thumbUrl || gallery[2]?.largeUrl || gallery[2]?.imageUrl}
-                        alt={gallery[2]?.imageAlt || 'Kebersamaan siswa kelas IX-H'}
+                        src={photoGallery[2]?.thumbUrl || photoGallery[2]?.largeUrl || photoGallery[2]?.imageUrl}
+                        alt={photoGallery[2]?.imageAlt || 'Kebersamaan siswa kelas IX-H'}
                         aspectClassName="aspect-[4/3]"
                         fallbackLabel="Foto kelas belum tersedia"
                       />
@@ -467,7 +507,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
               </div>
             )}
 
-            <div className={gallery.length >= 3 ? 'lg:col-span-6' : ''}>
+            <div className={photoGallery.length >= 3 ? 'lg:col-span-6' : ''}>
               <EyebrowHeading
                 eyebrow="Tentang kami"
                 lead={`${settings.aboutHeadingLead} ${settings.aboutHeadingHighlight}`.trim()}
@@ -551,7 +591,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
 
       {/* Statistics */}
       {statItems.length > 0 && (
-        <section className="relative py-14 lg:py-16 bg-[#17365D] overflow-hidden">
+        <section className="relative py-10 sm:py-14 lg:py-16 bg-[#17365D] overflow-hidden">
           {activeSlide && (
             <OptimizedHeroImage
               src={activeSlide.imageUrl}
@@ -561,9 +601,9 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
               className="absolute inset-0 w-full h-full object-cover object-center opacity-20"
             />
           )}
-          <div className="relative z-10 max-w-[1280px] mx-auto px-6 lg:px-12">
+          <div className="relative z-10 max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
             <div
-              className={`grid mx-auto gap-6 sm:gap-8 ${
+              className={`grid mx-auto gap-5 sm:gap-8 ${
                 statItems.length >= 5
                   ? 'grid-cols-2 sm:grid-cols-6 lg:grid-cols-5'
                   : statItems.length === 4
@@ -590,13 +630,13 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                     staggerIndex={idx}
                     className={`${fiveItemSpan} flex flex-col items-center text-center text-white`}
                   >
-                    <div className="w-16 h-16 rounded-[24px_24px_24px_4px] bg-[#F5A31A] text-[#17365D] inline-flex items-center justify-center mb-4">
+                    <div className="w-13 h-13 sm:w-16 sm:h-16 rounded-[20px_20px_20px_4px] sm:rounded-[24px_24px_24px_4px] bg-[#F5A31A] text-[#17365D] inline-flex items-center justify-center mb-3 sm:mb-4">
                       {item.icon}
                     </div>
-                    <p className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
+                    <p className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white">
                       <CountUpNumber target={item.value} />
                     </p>
-                    <p className="mt-2 text-sm font-semibold text-white/85">{item.label}</p>
+                    <p className="mt-1.5 sm:mt-2 text-xs sm:text-sm font-semibold text-white/85">{item.label}</p>
                   </Reveal>
                 );
               })}
@@ -608,15 +648,15 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
 
       {/* Struktur Kelas */}
       {structure.length > 0 && (
-        <section className="py-14 lg:py-20 bg-[#EAF1F8]">
-          <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-            <div className="max-w-2xl mx-auto text-center mb-10">
+        <section className="py-10 sm:py-14 lg:py-20 bg-[#EAF1F8]">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+            <div className="max-w-2xl mx-auto text-center mb-6 sm:mb-10">
               <EyebrowHeading
                 eyebrow="Struktur kelas"
                 lead="Wali Kelas & Pengurus IX-H"
                 align="center"
               />
-              <p className="mt-3 text-sm sm:text-base text-[#334155]">
+              <p className="mt-2.5 sm:mt-3 text-sm sm:text-base text-[#334155]">
                 Pendamping dan penggerak kegiatan kelas {settings.className} {settings.schoolName}.
               </p>
             </div>
@@ -693,16 +733,16 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
       {/* 7 Kebiasaan & 5S */}
       <HabitsAnd5SSection />
 
-      {/* Galeri Foto (ixh-night + marquee vertikal) */}
-      {gallery.length > 0 && (
-        <section className="py-14 lg:py-20 ixh-night">
-          <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+      {/* Galeri Foto (ixh-night + marquee vertikal, khusus foto non-video) */}
+      {photoGallery.length > 0 && (
+        <section className="py-10 sm:py-14 lg:py-20 ixh-night">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6 mb-6 sm:mb-10">
               <div>
-                <p className="text-xs sm:text-[13px] font-bold uppercase tracking-[0.08em] text-[#F5A31A] mb-2.5">
+                <p className="text-xs sm:text-[13px] font-bold uppercase tracking-[0.08em] text-[#F5A31A] mb-1.5 sm:mb-2.5">
                   Galeri foto
                 </p>
-                <h2 className="ixh-night-heading text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold tracking-tight text-white">
+                <h2 className="ixh-night-heading text-2xl sm:text-4xl lg:text-[2.65rem] font-extrabold tracking-tight text-white">
                   Momen &amp; Kenangan <span className="text-[#F5A31A]">IX-H</span>
                 </h2>
               </div>
@@ -712,7 +752,7 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
             </div>
 
             <GalleryMarquee
-              items={gallery}
+              items={photoGallery}
               maxItems={24}
               onSelect={(originalIdx) => setLightboxIdx(originalIdx)}
             />
@@ -720,11 +760,109 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
         </section>
       )}
 
+      {/* Media Sosial (Showcase Screenshot Lokal Instagram & TikTok, tanpa embed skrip 3P) */}
+      {socialShowcaseItems.length > 0 && (
+        <section id="media-sosial" className="py-10 sm:py-14 lg:py-20 bg-white border-b border-slate-100">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 sm:mb-10">
+              <EyebrowHeading
+                eyebrow="Media sosial"
+                lead="Ikuti Keseharian"
+                highlight="Kelas IX-H"
+              />
+              <p className="text-sm text-[#334155] max-w-md">
+                Kilas profil resmi Instagram dan TikTok kelas IX-H. Ketuk kartu untuk membuka kanal resmi secara langsung.
+              </p>
+            </div>
+
+            <div
+              className={`flex overflow-x-auto snap-x snap-mandatory gap-5 pb-3 -mx-2 px-2 md:mx-0 md:px-0 md:pb-0 md:grid md:gap-7 ${
+                socialShowcaseItems.length === 1
+                  ? 'md:grid-cols-1 md:max-w-md md:mx-auto'
+                  : 'md:grid-cols-2 md:max-w-4xl md:mx-auto'
+              }`}
+            >
+              {socialShowcaseItems.map((card, idx) => {
+                const updatedLabel = formatShowcaseUpdatedMonthYear(card.config.screenshotUpdatedAt);
+                const altText =
+                  card.config.altText?.trim() || getDefaultShowcaseAltText(card.platform);
+                return (
+                  <Reveal
+                    key={card.platform}
+                    staggerIndex={idx}
+                    className="min-w-[84%] sm:min-w-[68%] snap-center md:min-w-0 flex"
+                  >
+                    <SpotlightCard
+                      className="w-full bg-white border border-slate-200/80 ixh-shadow-card hover:ixh-shadow-card-hover ixh-card-lift"
+                      spotlightColor="rgba(245, 163, 26, 0.14)"
+                    >
+                      <a
+                        href={card.config.profileUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group relative z-10 flex flex-col h-full p-5 sm:p-6"
+                      >
+                        <div className="flex items-center justify-between gap-3 mb-4">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="w-11 h-11 rounded-full bg-[#17365D] text-[#F5A31A] inline-flex items-center justify-center shrink-0">
+                              {card.platform === 'instagram' ? (
+                                <Instagram size={20} aria-hidden="true" />
+                              ) : (
+                                <Music2 size={20} aria-hidden="true" />
+                              )}
+                            </span>
+                            <div className="min-w-0">
+                              <h3 className="text-base font-extrabold text-[#17365D] truncate">
+                                {card.title}
+                              </h3>
+                              <p className="text-xs font-semibold text-[#245A92] truncate">
+                                {card.handle}
+                              </p>
+                            </div>
+                          </div>
+                          <ExternalLink
+                            size={16}
+                            className="text-slate-400 group-hover:text-[#17365D] transition-colors shrink-0"
+                            aria-hidden="true"
+                          />
+                        </div>
+
+                        <div className="aspect-[4/5] w-full rounded-2xl overflow-hidden bg-slate-100 border border-slate-100">
+                          <img
+                            src={card.config.screenshotUrl}
+                            alt={altText}
+                            width={720}
+                            height={900}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.02]"
+                          />
+                        </div>
+
+                        <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-3 text-xs">
+                          <span className="text-slate-500 truncate">
+                            {updatedLabel || 'Kanal resmi IX-H'}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 font-bold text-[#17365D] group-hover:text-[#245A92] shrink-0">
+                            <span>{card.ctaLabel}</span>
+                            <ArrowRight size={13} aria-hidden="true" />
+                          </span>
+                        </div>
+                      </a>
+                    </SpotlightCard>
+                  </Reveal>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Kategori Berita */}
       {publishedCategories.length >= 3 && (
-        <section className="py-16 lg:py-20 bg-[#EAF1F8]">
-          <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-            <div className="text-center mb-10">
+        <section className="py-10 sm:py-14 lg:py-20 bg-[#EAF1F8]">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+            <div className="text-center mb-6 sm:mb-10">
               <EyebrowHeading
                 eyebrow="Topik berita"
                 lead="Jelajahi Kategori Kegiatan IX-H"
@@ -732,17 +870,17 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
               />
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
               {publishedCategories.map((cat) => (
                 <AppLink
                   key={cat.name}
                   href={`/berita?kategori=${encodeURIComponent(cat.name)}`}
-                  className="group rounded-2xl bg-white hover:bg-[#17365D] p-6 ixh-shadow-card transition-colors text-center"
+                  className="group rounded-2xl bg-white hover:bg-[#17365D] p-4 sm:p-6 ixh-shadow-card transition-colors text-center"
                 >
-                  <div className="w-12 h-12 mx-auto rounded-full bg-[#EAF1F8] text-[#17365D] group-hover:bg-[#F5A31A] inline-flex items-center justify-center transition-colors">
+                  <div className="w-10 h-10 sm:w-12 sm:h-12 mx-auto rounded-full bg-[#EAF1F8] text-[#17365D] group-hover:bg-[#F5A31A] inline-flex items-center justify-center transition-colors">
                     <FolderOpen size={20} aria-hidden="true" />
                   </div>
-                  <h3 className="mt-4 text-base font-extrabold text-[#17365D] group-hover:text-white transition-colors">
+                  <h3 className="mt-3 sm:mt-4 text-sm sm:text-base font-extrabold text-[#17365D] group-hover:text-white transition-colors">
                     {cat.name}
                   </h3>
                   <p className="mt-1 text-xs tabular-nums text-slate-600 group-hover:text-white/80">
@@ -757,9 +895,9 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
 
       {/* Berita & Pengumuman Terbaru */}
       {latestArticles.length > 0 && (
-        <section className="py-14 lg:py-20 bg-white">
-          <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+        <section className="py-10 sm:py-14 lg:py-20 bg-white">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6 mb-6 sm:mb-10">
               <EyebrowHeading
                 eyebrow="Kabar terkini"
                 lead="Berita & Pengumuman"
@@ -876,9 +1014,9 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
       )}
 
       {/* Agenda Mendatang */}
-      <section ref={eventsSectionRef} className="py-14 lg:py-20 bg-[#EAF1F8]">
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+      <section ref={eventsSectionRef} className="py-10 sm:py-14 lg:py-20 bg-[#EAF1F8]">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6 mb-6 sm:mb-10">
             <div>
               <EyebrowHeading
                 eyebrow="Agenda kelas"
@@ -980,10 +1118,10 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
               setQuotesPaused(false);
             }
           }}
-          className="py-14 lg:py-20 bg-[#17365D] text-white"
+          className="py-10 sm:py-14 lg:py-20 bg-[#17365D] text-white"
         >
-          <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-10">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:gap-6 mb-6 sm:mb-10">
               <EyebrowHeading
                 eyebrow="Pesan & kesan"
                 lead="Suara dari Buku Tamu"
@@ -1011,18 +1149,18 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
               )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
               {[0, 1, 2].map((offset) => {
                 const msg = guestbook[(quoteIdx + offset) % guestbook.length];
                 return (
                   <article
                     key={`${msg.id}-${quoteIdx}`}
-                    className="rounded-[28px] bg-white text-[#334155] p-7 ixh-shadow-card flex flex-col justify-between transition-opacity duration-300"
+                    className="rounded-[24px] sm:rounded-[28px] bg-white text-[#334155] p-5 sm:p-7 ixh-shadow-card flex flex-col justify-between transition-opacity duration-300"
                   >
                     <p className="text-sm leading-relaxed text-[#334155]">
                       &ldquo;{msg.message}&rdquo;
                     </p>
-                    <div className="mt-6 pt-4 border-t border-slate-100 flex items-center gap-3.5">
+                    <div className="mt-5 sm:mt-6 pt-4 border-t border-slate-100 flex items-center gap-3.5">
                       <PersonAvatar
                         name={msg.senderName}
                         sizeClassName="w-11 h-11"
@@ -1042,9 +1180,9 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
       )}
 
       {/* Buku Tamu (Paling Bawah) */}
-      <section className="py-14 lg:py-20 bg-white">
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12 space-y-10">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+      <section className="py-10 sm:py-14 lg:py-20 bg-white">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12 space-y-8 sm:space-y-10">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-center">
             <div className="lg:col-span-6">
               <GuestbookFormCard compact onSubmitted={onRefresh} />
             </div>
@@ -1066,6 +1204,20 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
                   <MapPin size={17} className="text-[#245A92] shrink-0" aria-hidden="true" />
                   <span>{settings.schoolName} ({settings.schoolShortName})</span>
                 </p>
+                {settings.mapsUrl && (
+                  <div className="pt-1">
+                    <a
+                      href={settings.mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 min-h-[44px] rounded-full bg-white hover:bg-[#17365D] text-[#17365D] hover:text-white border border-[#17365D]/15 px-4 py-2 text-xs font-bold transition-colors"
+                    >
+                      <MapPin size={14} aria-hidden="true" />
+                      <span>Buka di Google Maps</span>
+                      <ExternalLink size={12} aria-hidden="true" />
+                    </a>
+                  </div>
+                )}
               </div>
               <div className="mt-6">
                 <PillButton href="/buku-tamu" variant="navy" showArrow>
@@ -1078,10 +1230,11 @@ export function HomePage({ data, onRefresh }: HomePageProps) {
       </section>
 
       <GalleryLightbox
-        items={gallery}
+        items={photoGallery}
         activeIndex={lightboxIdx}
         onClose={() => setLightboxIdx(null)}
         onChangeIndex={setLightboxIdx}
+        siteOrigin={settings.siteOrigin}
       />
     </>
   );

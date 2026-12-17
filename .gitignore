@@ -13,4 +13,5 @@ agent/
 .agents/
 test-results/
 playwright-report/
+bun.lock
 

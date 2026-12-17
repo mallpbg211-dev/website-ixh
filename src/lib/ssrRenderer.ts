@@ -20,8 +20,11 @@ import {
 import {
   escapeXml,
   formatIndonesianDate,
+  getGalleryMediaType,
+  getGalleryThumbnailUrl,
   isArticlePubliclyVisible,
   normalizePublicPath,
+  VIDEO_CATEGORY_LABELS,
 } from './cmsLogic';
 import type {
   ArticleRecord,
@@ -348,11 +351,15 @@ function renderSiteChrome(settings: SiteSettings, mainHtml: string): string {
     .map((item) => `<a href="${item.href}">${escapeXml(item.label)}</a>`)
     .join(' · ');
 
+  const mapsAnchor = settings.mapsUrl
+    ? ` · <a href="${escapeXml(settings.mapsUrl)}" target="_blank" rel="noopener noreferrer">Buka di Google Maps</a>`
+    : '';
+
   return [
     '<div class="ixh-ssr-fallback" style="max-width:860px;margin:0 auto;padding:24px;font-family:system-ui,sans-serif;color:#1e293b">',
     `<header><p><strong>${escapeXml(settings.className)} ${escapeXml(settings.schoolName)}</strong> — ${escapeXml(settings.tagline)}</p><nav aria-label="Navigasi utama">${navLinks}</nav></header>`,
     `<main>${mainHtml}</main>`,
-    `<footer><p>${escapeXml(settings.className)} ${escapeXml(settings.schoolName)} (${escapeXml(settings.schoolShortName)}) · ${escapeXml(settings.schoolAddress)}</p></footer>`,
+    `<footer><p>${escapeXml(settings.className)} ${escapeXml(settings.schoolName)} (${escapeXml(settings.schoolShortName)}) · ${escapeXml(settings.schoolAddress)}${mapsAnchor}</p></footer>`,
     '</div>',
   ].join('\n');
 }
@@ -569,16 +576,21 @@ export function renderRouteBodyHtml(
   if (pathname === '/galeri') {
     const items = gallery
       .filter((g) => g.published)
-      .map(
-        (g) =>
-          `<figure><img src="${escapeXml(g.thumbUrl || g.imageUrl)}" alt="${escapeXml(
-            g.imageAlt,
-          )}" /><figcaption>${escapeXml(g.title || g.caption)}</figcaption></figure>`,
-      )
+      .map((g) => {
+        const isVideo = getGalleryMediaType(g) === 'video';
+        const thumb = getGalleryThumbnailUrl(g);
+        const badge = isVideo
+          ? ` [Video${g.videoCategory ? ` · ${VIDEO_CATEGORY_LABELS[g.videoCategory]}` : ''}]`
+          : '';
+        const imgTag = thumb
+          ? `<img src="${escapeXml(thumb)}" alt="${escapeXml(g.imageAlt || g.title)}" />`
+          : `<p>${escapeXml(g.title || 'Video Kelas IX-H')}</p>`;
+        return `<figure>${imgTag}<figcaption>${escapeXml((g.title || g.caption) + badge)}</figcaption></figure>`;
+      })
       .join('');
     return renderSiteChrome(
       settings,
-      `<section><h1>Galeri Foto Kelas ${escapeXml(settings.className)}</h1>${items || '<p>Belum ada foto galeri.</p>'}</section>`,
+      `<section><h1>Galeri &amp; Dokumentasi Kelas ${escapeXml(settings.className)}</h1>${items || '<p>Belum ada foto atau video galeri.</p>'}</section>`,
     );
   }
 

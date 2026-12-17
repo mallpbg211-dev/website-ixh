@@ -31,12 +31,12 @@ export function EyebrowHeading({
   const accentTextClass = dark ? 'text-[#F5A31A]' : 'text-[#245A92]';
   return (
     <div className={`flex flex-col ${alignClass} ${className}`}>
-      <span className={`inline-flex items-center gap-2 text-xs sm:text-[13px] font-bold uppercase tracking-[0.08em] mb-2.5 ${accentTextClass}`}>
+      <span className={`inline-flex items-center gap-2 text-xs sm:text-[13px] font-bold uppercase tracking-[0.08em] mb-1.5 sm:mb-2.5 ${accentTextClass}`}>
         {icon && <span aria-hidden="true" className="inline-flex">{icon}</span>}
         <span>{eyebrow}</span>
       </span>
       <Tag
-        className={`text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold leading-[1.15] tracking-tight ${
+        className={`text-2xl sm:text-4xl lg:text-[2.65rem] font-extrabold leading-[1.15] tracking-tight ${
           dark ? 'text-white' : 'text-[#17365D]'
         }`}
       >
@@ -80,7 +80,7 @@ export function PillButton({
   showArrow = false,
 }: PillButtonProps) {
   const base =
-    'group inline-flex items-center justify-center gap-2.5 rounded-full min-h-[48px] px-7 text-xs sm:text-[13px] font-bold uppercase tracking-[0.08em] whitespace-nowrap shrink-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#245A92] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed';
+    'group inline-flex items-center justify-center gap-2 sm:gap-2.5 rounded-full min-h-[44px] sm:min-h-[48px] px-5 sm:px-7 text-xs sm:text-[13px] font-bold uppercase tracking-[0.08em] whitespace-nowrap shrink-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#245A92] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed';
 
   const variants: Record<NonNullable<PillButtonProps['variant']>, string> = {
     amber:
@@ -140,7 +140,7 @@ export function InnerPageBanner({
   backgroundImage,
 }: InnerPageBannerProps) {
   return (
-    <section className="relative overflow-hidden bg-[#17365D] min-h-[164px] sm:min-h-[192px] flex items-center">
+    <section className="relative overflow-hidden bg-[#17365D] min-h-[128px] sm:min-h-[184px] flex items-center">
       {backgroundImage && (
         <OptimizedHeroImage
           src={backgroundImage}
@@ -150,8 +150,8 @@ export function InnerPageBanner({
         />
       )}
       <div className="ixh-banner-overlay absolute inset-0" aria-hidden="true" />
-      <div className="relative z-10 max-w-[1280px] w-full mx-auto px-6 lg:px-12 py-7 sm:py-9">
-        <nav aria-label="Breadcrumb" className="mb-2.5">
+      <div className="relative z-10 max-w-[1280px] w-full mx-auto px-4 sm:px-6 lg:px-12 py-5 sm:py-8">
+        <nav aria-label="Breadcrumb" className="mb-1.5 sm:mb-2.5">
           <ol className="flex flex-wrap items-center gap-2 text-xs font-medium text-white/90">
             <li>
               <AppLink
@@ -183,7 +183,7 @@ export function InnerPageBanner({
           {title}
         </h1>
         {subtitle && (
-          <p className="mt-2 text-sm sm:text-[15px] text-white/85 max-w-2xl leading-relaxed">
+          <p className="mt-1.5 sm:mt-2 text-xs sm:text-[15px] text-white/85 max-w-2xl leading-relaxed">
             {subtitle}
           </p>
         )}

@@ -191,7 +191,7 @@ function MobileTreeBranch({
         {node.depth > 0 && (
           <span
             aria-hidden="true"
-            className="absolute -left-4 top-1/2 -translate-y-1/2 w-4 h-0.5 bg-[#17365D]/40 flex items-center justify-end"
+            className="absolute -left-3 top-1/2 -translate-y-1/2 w-3 h-0.5 bg-[#17365D]/40 flex items-center justify-end"
           >
             <span className="w-2 h-2 rounded-full bg-[#F5A31A] border border-[#17365D] translate-x-1" />
           </span>
@@ -205,7 +205,7 @@ function MobileTreeBranch({
       </div>
 
       {node.children.length > 0 && (
-        <div className="mt-3 ml-4 pl-4 border-l-2 border-[#17365D]/35 space-y-3">
+        <div className="mt-2.5 ml-3 pl-3 border-l-2 border-[#17365D]/35 space-y-2.5">
           {node.children.map((child) => (
             <MobileTreeBranch
               key={child.officer.id}

@@ -339,3 +339,44 @@ export async function optimizeStudentPhotoToDataUrl(
     return { dataUrl: safeOriginal, filename: file.name };
   }
 }
+
+export type StudentFilterMode = 'all' | 'missing-photo' | 'has-photo' | 'hidden';
+export type StudentRangeMode = '1-16' | '17-32' | 'all';
+
+export function filterStudentsForDirectory(
+  students: StudentRecord[],
+  options: {
+    searchQuery: string;
+    filter: StudentFilterMode;
+    range: StudentRangeMode;
+  },
+): Array<{ stu: StudentRecord; idx: number }> {
+  const q = options.searchQuery.trim().toLowerCase();
+  const isUnfiltered = !q && options.filter === 'all';
+
+  return students
+    .map((stu, idx) => ({ stu, idx }))
+    .filter(({ stu }) => {
+      const hasPhoto = Boolean((stu.photoUrl ?? '').trim());
+      if (options.filter === 'missing-photo' && hasPhoto) return false;
+      if (options.filter === 'has-photo' && !hasPhoto) return false;
+      if (options.filter === 'hidden' && !(stu.hidePhoto || !stu.published)) return false;
+
+      if (q) {
+        const numStr = `#${String(stu.number).padStart(2, '0')} ${stu.number}`;
+        const matches =
+          stu.name.toLowerCase().includes(q) ||
+          (stu.roleLabel ?? '').toLowerCase().includes(q) ||
+          (stu.instagramHandle ?? '').toLowerCase().includes(q) ||
+          numStr.includes(q);
+        if (!matches) return false;
+      }
+
+      if (isUnfiltered) {
+        if (options.range === '1-16') return stu.number >= 1 && stu.number <= 16;
+        if (options.range === '17-32') return stu.number >= 17 && stu.number <= 32;
+      }
+      return true;
+    });
+}
+

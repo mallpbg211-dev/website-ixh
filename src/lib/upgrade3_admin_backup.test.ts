@@ -8,8 +8,10 @@ import {
   createContentStore,
   parseBackupRetentionDays,
   shouldBackupIncludeMedia,
+  shouldBackupIncludeVideos,
 } from '../../server/contentStore';
 import {
+  filterStudentsForDirectory,
   MAX_BULK_STUDENT_FILES,
   partitionBulkStudentFiles,
   reassignQueueItemTarget,
@@ -44,9 +46,11 @@ function withTempStore(
   }
 }
 
-test('konsistensi package manager: package-lock.json tersedia, bun.lock dihapus, dan public/ bersih dari .md', () => {
+test('konsistensi package manager: package-lock.json tersedia, bun.lock diabaikan, dan public/ bersih dari .md', () => {
   assert.equal(fs.existsSync(path.resolve(process.cwd(), 'package-lock.json')), true);
-  assert.equal(fs.existsSync(path.resolve(process.cwd(), 'bun.lock')), false);
+  const dockerignore = fs.readFileSync(path.resolve(process.cwd(), '.dockerignore'), 'utf8');
+  const gitignore = fs.readFileSync(path.resolve(process.cwd(), '.gitignore'), 'utf8');
+  assert.equal(dockerignore.includes('bun.lock') && gitignore.includes('bun.lock'), true);
 
   const publicDir = path.resolve(process.cwd(), 'public');
   const mdFiles: string[] = [];
@@ -511,4 +515,160 @@ test('cleanupOrphanUploads menghapus berkas & varian WebP yatim serta menjaga be
     assert.equal(fs.existsSync(path.join(uploadRoot, 'draft-pic.webp')), true);
   });
 });
+
+test('BACKUP_INCLUDE_VIDEOS default false mengecualikan uploads/videos dan restore menjaga video yang ada', () => {
+  assert.equal(shouldBackupIncludeVideos({}), false);
+  assert.equal(shouldBackupIncludeVideos({ BACKUP_INCLUDE_VIDEOS: 'false' }), false);
+  assert.equal(shouldBackupIncludeVideos({ BACKUP_INCLUDE_VIDEOS: 'true' }), true);
+
+  withTempStore({ retentionDays: 7, includeMedia: true }, ({ uploadRoot, backupRoot, store }) => {
+    store.init();
+    const videosDir = path.join(uploadRoot, 'videos');
+    fs.mkdirSync(videosDir, { recursive: true });
+    fs.writeFileSync(path.join(uploadRoot, 'foto-kelas.webp'), Buffer.from('IMG_OK'));
+    fs.writeFileSync(path.join(videosDir, 'klip-random.mp4'), Buffer.from('MP4_VIDEO_BYTES'));
+
+    // Default includeVideos=false -> snapshot media tidak menyalin uploads/videos/
+    const snapNoVid = store.createBackupSnapshot({ dateKey: '2026-12-14', scope: 'manual' });
+    assert.equal(snapNoVid.status, 'ok');
+    assert.equal(snapNoVid.videosIncluded, false);
+    assert.equal(fs.existsSync(path.join(backupRoot, 'media', '2026-12-14', 'foto-kelas.webp')), true);
+    assert.equal(
+      fs.existsSync(path.join(backupRoot, 'media', '2026-12-14', 'videos', 'klip-random.mp4')),
+      false,
+    );
+
+    // Restore snapshot tanpa video TIDAK boleh menghapus video aktif di uploads/videos/
+    fs.writeFileSync(path.join(videosDir, 'klip-baru.mp4'), Buffer.from('NEW_VIDEO_KEEP'));
+    const restored = store.restoreBackupSnapshot('2026-12-14', { restoreMedia: true });
+    assert.equal(restored.videosRestored, false);
+    assert.equal(fs.existsSync(path.join(videosDir, 'klip-random.mp4')), true);
+    assert.equal(fs.existsSync(path.join(videosDir, 'klip-baru.mp4')), true);
+
+    // Snapshot dengan includeVideos=true wajib menyertakan uploads/videos/
+    const snapWithVid = store.createBackupSnapshot({
+      dateKey: '2026-12-15',
+      scope: 'manual',
+      includeVideos: true,
+    });
+    assert.equal(snapWithVid.status, 'ok');
+    assert.equal(snapWithVid.videosIncluded, true);
+    assert.equal(
+      fs.existsSync(path.join(backupRoot, 'media', '2026-12-15', 'videos', 'klip-random.mp4')),
+      true,
+    );
+  });
+});
+
+test('cleanupOrphanUploads melindungi videoUrl, posterUrl, showcase screenshot, serta menghapus video orphan', () => {
+  withTempStore({ retentionDays: 7, includeMedia: true }, ({ uploadRoot, store }) => {
+    store.init();
+    const videosDir = path.join(uploadRoot, 'videos');
+    fs.mkdirSync(videosDir, { recursive: true });
+
+    fs.writeFileSync(path.join(videosDir, 'vid-keep.mp4'), Buffer.from('VIDEO_KEEP'));
+    fs.writeFileSync(path.join(videosDir, 'vid-orphan.mp4'), Buffer.from('VIDEO_ORPHAN'));
+    fs.writeFileSync(path.join(uploadRoot, 'poster-keep.webp'), Buffer.from('POSTER_KEEP'));
+    fs.writeFileSync(path.join(uploadRoot, 'ig-showcase.webp'), Buffer.from('IG_SCREENSHOT'));
+    fs.writeFileSync(path.join(uploadRoot, 'tt-showcase.webp'), Buffer.from('TT_SCREENSHOT'));
+
+    const settings = store.getSettings();
+    settings.instagramShowcase = {
+      enabled: true,
+      profileUrl: 'https://instagram.com/9h_spendaboj',
+      screenshotUrl: '/uploads/ig-showcase.webp',
+      altText: 'IG IX-H',
+    };
+    settings.tiktokShowcase = {
+      enabled: true,
+      profileUrl: 'https://www.tiktok.com/@9h_spendaboj',
+      screenshotUrl: '/uploads/tt-showcase.webp',
+      altText: 'TT IX-H',
+    };
+    store.saveSettings(settings);
+
+    store.saveGallery([
+      {
+        id: 'vid-1',
+        title: 'Video Random',
+        category: 'Random',
+        caption: '',
+        mediaType: 'video',
+        videoSource: 'upload',
+        videoCategory: 'random',
+        videoUrl: '/uploads/videos/vid-keep.mp4',
+        posterUrl: '/uploads/poster-keep.webp',
+        imageUrl: '/uploads/poster-keep.webp',
+        imageAlt: 'Video Random',
+        featured: false,
+        published: true,
+        consentConfirmed: true,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    ]);
+
+    const res = store.cleanupOrphanUploads({
+      dryRun: false,
+      graceMs: 0,
+      targetUrls: ['/uploads/videos/vid-orphan.mp4'],
+    });
+    assert.deepEqual(res.deletedFiles, ['videos/vid-orphan.mp4']);
+    assert.equal(fs.existsSync(path.join(videosDir, 'vid-orphan.mp4')), false);
+    assert.equal(fs.existsSync(path.join(videosDir, 'vid-keep.mp4')), true);
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'poster-keep.webp')), true);
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'ig-showcase.webp')), true);
+    assert.equal(fs.existsSync(path.join(uploadRoot, 'tt-showcase.webp')), true);
+  });
+});
+
+test('filterStudentsForDirectory membagi rentang 1-16 dan 17-32 serta mencari lintas seluruh kelas', () => {
+  const roster = Array.from({ length: 32 }, (_, idx) => ({
+    id: `stu-${idx + 1}`,
+    number: idx + 1,
+    name: idx === 20 ? 'Zidan Pratama' : `Siswa ${idx + 1}`,
+    photoUrl: idx < 5 ? `/uploads/s${idx + 1}.webp` : '',
+    published: idx !== 30,
+    hidePhoto: idx === 2,
+    roleLabel: idx === 0 ? 'Ketua Kelas' : '',
+    instagramHandle: idx === 20 ? '@zidan.ixh' : '',
+  }));
+
+  const firstHalf = filterStudentsForDirectory(roster, {
+    searchQuery: '',
+    filter: 'all',
+    range: '1-16',
+  });
+  assert.equal(firstHalf.length, 16);
+  assert.equal(firstHalf[0].stu.number, 1);
+  assert.equal(firstHalf[15].stu.number, 16);
+
+  const secondHalf = filterStudentsForDirectory(roster, {
+    searchQuery: '',
+    filter: 'all',
+    range: '17-32',
+  });
+  assert.equal(secondHalf.length, 16);
+  assert.equal(secondHalf[0].stu.number, 17);
+  assert.equal(secondHalf[15].stu.number, 32);
+
+  // Pencarian lintas rentang menemukan siswa #21 meskipun rentang aktif 1-16
+  const searchCrossRange = filterStudentsForDirectory(roster, {
+    searchQuery: 'zidan',
+    filter: 'all',
+    range: '1-16',
+  });
+  assert.equal(searchCrossRange.length, 1);
+  assert.equal(searchCrossRange[0].stu.number, 21);
+
+  const hiddenOnly = filterStudentsForDirectory(roster, {
+    searchQuery: '',
+    filter: 'hidden',
+    range: '1-16',
+  });
+  assert.deepEqual(
+    hiddenOnly.map((item) => item.stu.number),
+    [3, 31],
+  );
+});
+
 

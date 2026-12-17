@@ -249,12 +249,12 @@ export function GalleryMarquee({ items, onSelect, maxItems }: GalleryMarqueeProp
   return (
     <div
       ref={containerRef}
-      className={`ixh-marquee-viewport relative h-[520px] sm:h-[640px] lg:h-[700px] overflow-hidden -mx-2 px-2 sm:mx-0 sm:px-0 ${
+      className={`ixh-marquee-viewport relative h-[430px] sm:h-[620px] lg:h-[700px] overflow-hidden -mx-1 px-1 sm:mx-0 sm:px-0 ${
         isPaused ? 'is-paused' : ''
       }`}
       aria-label="Galeri foto berjalan ke atas"
     >
-      <div className={`grid gap-3 sm:gap-5 h-full ${colCount === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+      <div className={`grid gap-2.5 sm:gap-5 h-full ${colCount === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
         {columns.map((halfA, colIdx) => {
           const duration = COLUMN_DURATIONS_SEC[colIdx % COLUMN_DURATIONS_SEC.length];
           const delay = COLUMN_DELAYS_SEC[colIdx % COLUMN_DELAYS_SEC.length];
@@ -269,10 +269,10 @@ export function GalleryMarquee({ items, onSelect, maxItems }: GalleryMarqueeProp
                   } as React.CSSProperties
                 }
               >
-                <div className="flex flex-col gap-3 sm:gap-5 pb-3 sm:pb-5">
+                <div className="flex flex-col gap-2.5 sm:gap-5 pb-2.5 sm:pb-5">
                   {halfA.map((entry, idx) => renderCard(entry, idx, false))}
                 </div>
-                <div className="flex flex-col gap-3 sm:gap-5 pb-3 sm:pb-5" aria-hidden="true">
+                <div className="flex flex-col gap-2.5 sm:gap-5 pb-2.5 sm:pb-5" aria-hidden="true">
                   {halfA.map((entry, idx) => renderCard(entry, idx, true))}
                 </div>
               </div>

@@ -44,14 +44,14 @@ export function EventsPage({ data }: { data: PublicSitePayload }) {
         backgroundImage={settings.pageBanners?.events || settings.heroSlides[0]?.imageUrl}
       />
 
-      <section className="py-16 lg:py-20 bg-white">
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-          <div className="flex flex-wrap items-center gap-3 mb-10">
+      <section className="py-8 sm:py-14 lg:py-18 bg-white">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 mb-6 sm:mb-9">
             <button
               type="button"
               onClick={() => setTab('upcoming')}
               aria-pressed={tab === 'upcoming'}
-              className={`px-6 min-h-[44px] rounded-xl text-xs font-semibold tracking-[0.02em] cursor-pointer transition-colors ${
+              className={`px-4 sm:px-6 min-h-[42px] sm:min-h-[44px] rounded-xl text-xs font-semibold tracking-[0.02em] cursor-pointer transition-colors ${
                 tab === 'upcoming'
                   ? 'bg-[#F5A31A] text-[#17365D]'
                   : 'bg-[#EAF1F8] text-[#17365D] hover:bg-[#17365D] hover:text-white'
@@ -63,7 +63,7 @@ export function EventsPage({ data }: { data: PublicSitePayload }) {
               type="button"
               onClick={() => setTab('past')}
               aria-pressed={tab === 'past'}
-              className={`px-6 min-h-[44px] rounded-xl text-xs font-semibold tracking-[0.02em] cursor-pointer transition-colors ${
+              className={`px-4 sm:px-6 min-h-[42px] sm:min-h-[44px] rounded-xl text-xs font-semibold tracking-[0.02em] cursor-pointer transition-colors ${
                 tab === 'past'
                   ? 'bg-[#F5A31A] text-[#17365D]'
                   : 'bg-[#EAF1F8] text-[#17365D] hover:bg-[#17365D] hover:text-white'
@@ -74,26 +74,26 @@ export function EventsPage({ data }: { data: PublicSitePayload }) {
           </div>
 
           {visible.length === 0 ? (
-            <div className="max-w-2xl mx-auto rounded-[28px] bg-[#EAF1F8] p-10 text-center">
+            <div className="max-w-2xl mx-auto rounded-[24px] sm:rounded-[28px] bg-[#EAF1F8] p-7 sm:p-10 text-center">
               <div className="w-16 h-16 mx-auto rounded-full bg-[#17365D] text-[#F5A31A] inline-flex items-center justify-center mb-5">
                 <CalendarDays size={28} aria-hidden="true" />
               </div>
-              <h2 className="text-2xl font-extrabold text-[#17365D]">
+              <h2 className="text-xl sm:text-2xl font-extrabold text-[#17365D]">
                 {tab === 'upcoming'
                   ? 'Belum Ada Agenda Mendatang'
                   : 'Belum Ada Arsip Agenda Selesai'}
               </h2>
-              <p className="mt-3 text-sm sm:text-base text-[#334155]">
+              <p className="mt-2.5 sm:mt-3 text-sm sm:text-base text-[#334155]">
                 Jadwal kegiatan kelas akan tampil di halaman ini setelah dipublikasikan oleh admin kelas.
               </p>
-              <div className="mt-7">
+              <div className="mt-6 sm:mt-7">
                 <PillButton href="/berita" variant="navy">
                   Lihat Berita Kelas
                 </PillButton>
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-7">
               {visible.map((ev) => {
                 const badge = formatShortBadgeDate(ev.startDate);
                 return (

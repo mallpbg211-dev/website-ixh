@@ -89,7 +89,7 @@ export function GuestbookFormCard({ compact = false, onSubmitted }: GuestbookFor
   };
 
   return (
-    <div className="relative overflow-hidden rounded-[28px] bg-[#0F2542] p-7 sm:p-9 text-white ixh-shadow-card">
+    <div className="relative overflow-hidden rounded-[24px] sm:rounded-[28px] bg-[#0F2542] p-5 sm:p-8 text-white ixh-shadow-card">
       {showConfetti && !prefersReduced && (
         <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
           {CONFETTI_SLOTS.map((cls, i) => (
@@ -97,14 +97,14 @@ export function GuestbookFormCard({ compact = false, onSubmitted }: GuestbookFor
           ))}
         </div>
       )}
-      <h3 className="text-2xl font-extrabold text-white leading-tight">
+      <h3 className="text-xl sm:text-2xl font-extrabold text-white leading-tight">
         Tulis Pesan di Buku Tamu
       </h3>
-      <p className="mt-2 text-sm text-white/85 leading-relaxed">
+      <p className="mt-1.5 sm:mt-2 text-xs sm:text-sm text-white/85 leading-relaxed">
         Tinggalkan kesan, doa, atau sapaan untuk kelas IX-H. Pesan akan ditinjau admin terlebih dahulu sebelum tampil ke publik.
       </p>
 
-      <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
+      <form onSubmit={handleSubmit} className="mt-5 sm:mt-6 space-y-3.5 sm:space-y-4" noValidate>
         <div className="hidden" aria-hidden="true">
           <label htmlFor="gb-website-hp">Website</label>
           <input

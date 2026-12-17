@@ -8,6 +8,8 @@ Salin `.env.example` menjadi `.env` di server VPS dan **wajib** isi kredensial a
 - `ADMIN_SESSION_SECRET=<string_acak_64_karakter>` *(minimal 32 karakter acak)*
 - `BACKUP_RETENTION_DAYS=14` *(opsional, rentang 1–365 hari)*
 - `BACKUP_INCLUDE_MEDIA=true` *(opsional, atur `false` bila media `public/uploads/` dicadangkan terpisah)*
+- `BACKUP_INCLUDE_VIDEOS=false` *(bawaan `false`: direktori `public/uploads/videos/` dikecualikan dari snapshot otomatis/manual agar cadangan harian tetap ringan)*
+- `VIDEO_MAX_MB=50` *(bawaan `50` MB, batas maksimal unggahan berkas video MP4/WebM per item pada `/api/admin/videos`)*
 - `OFFSITE_BACKUP_MODE=rsync` *(atau `rclone`, untuk skrip cadangan eksternal)*
 - `OFFSITE_RSYNC_DEST=backup@storage.example.com:/srv/backups/ixh` *(atau `OFFSITE_RCLONE_DEST=...`)*
 
@@ -25,7 +27,7 @@ Catatan penting:
 
 ## 3. Konfigurasi Nginx (Non-WWW Canonical, Batas Upload, & Rate-Limit Login)
 - Redirect `www.ixh-hub.my.id` ke `https://ixh-hub.my.id` (301).
-- Setel `client_max_body_size 16m;` agar sejalan dengan batas payload JSON upload media (`15 MB` untuk base64 gambar `5 MB` dan dokumen `10 MB` pada `/api/admin/media` & `/api/admin/files`; endpoint artikel/siswa/struktur dibatasi `650 KB`).
+- Setel `client_max_body_size 16m;` pada blok `server` untuk gambar/dokumen JSON (`/api/admin/media` & `/api/admin/files`), dan tambahkan blok `location = /api/admin/videos` khusus agar unggahan video MP4/WebM hingga `VIDEO_MAX_MB` (bawaan 50 MB) mengalir langsung (tanpa buffer disk Nginx dan dengan timeout memadai).
 - Tambahkan `limit_req_zone` pada `/api/admin/login` di tingkat Nginx sebagai pelapis persistensi lintas-restart di atas pembatasan in-memory aplikasi (5 kali gagal / 15 menit):
 ```nginx
 limit_req_zone $binary_remote_addr zone=ixh_admin_login:10m rate=5r/m;
@@ -44,6 +46,17 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
+    location = /api/admin/videos {
+        client_max_body_size 55m;
+        proxy_request_buffering off;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
@@ -52,6 +65,7 @@ server {
     }
 }
 ```
+> **Catatan:** Jika `VIDEO_MAX_MB` dinaikkan (mis. `100`), naikkan pula `client_max_body_size` pada blok `location = /api/admin/videos` (mis. `105m`) agar Nginx tidak menolak sebelum mencapai aplikasi.
 - Aktifkan SSL melalui Certbot (`certbot --nginx -d ixh-hub.my.id -d www.ixh-hub.my.id`) dan aktifkan gzip/brotli serta cache aset statis (`/assets/`).
 
 ## 4. Google Search Console
@@ -63,10 +77,14 @@ server {
 ## 5. Cadangan Otomatis, Off-Site Sync, & Prosedur Pemulihan (Restore)
 Sistem menyimpan cadangan harian dan manual di direktori privat `content/.backup/` (tidak dapat diakses publik via HTTP):
 - `content/.backup/content/YYYY-MM-DD/` — salinan seluruh berkas JSON terkelola (`site/`, `articles/`, `events/`, `students/`, `structure/`, `gallery/`, `guestbook/`, `media/`) beserta berkas `.backup-manifest.json` (`version: 2`, `complete: true`) yang hanya ditulis setelah seluruh staging selesai.
-- `content/.backup/media/YYYY-MM-DD/` — salinan media unggahan pengguna (`public/uploads/`), kecuali `BACKUP_INCLUDE_MEDIA=false` (yang otomatis mencatat `mediaIncluded: false` dan membersihkan folder media tanggal tersebut agar tidak menyesatkan).
-- `content/.backup/backup-log.json` — riwayat status (`ok` atau `failed`), timestamp, jumlah berkas, `mediaIncluded`, ukuran media, dan error apabila ada kegagalan. Snapshot gagal tidak pernah menggantikan snapshot valid sebelumnya.
+- `content/.backup/media/YYYY-MM-DD/` — salinan media unggahan pengguna (`public/uploads/`), kecuali `BACKUP_INCLUDE_MEDIA=false`. Secara bawaan (`BACKUP_INCLUDE_VIDEOS=false`), subdirektori `public/uploads/videos/` **tidak disalin** ke snapshot agar disk VPS tidak penuh; saat `restoreBackupSnapshot()` dijalankan dari snapshot tanpa video, direktori `public/uploads/videos/` yang ada di server tetap dipertahankan dan tidak dihapus.
+- **Cadangan manual berkas video:** Salin folder `public/uploads/videos/` secara berkala memakai `rsync` terpisah atau jalankan `BACKUP_INCLUDE_VIDEOS=true` bila kapasitas penyimpanan VPS memadai:
+  ```bash
+  rsync -avz /srv/ixh-website/public/uploads/videos/ backup@storage.example.com:/srv/backups/ixh-videos/
+  ```
+- `content/.backup/backup-log.json` — riwayat status (`ok` atau `failed`), timestamp, jumlah berkas, `mediaIncluded`, `videosIncluded`, ukuran media, dan error apabila ada kegagalan. Snapshot gagal tidak pernah menggantikan snapshot valid sebelumnya.
 
-Admin juga dapat memantau status cadangan, menjalankan cadangan manual, membersihkan berkas orphan (`POST /api/admin/media/cleanup`), serta memulihkan snapshot terverifikasi melalui **Panel Admin → Pengaturan Situs → Cadangan Data** (`POST /api/admin/backups/restore` dengan autentikasi admin dan CSRF token).
+Admin juga dapat memantau status cadangan, menjalankan cadangan manual (termasuk opsi menyertakan video), membersihkan berkas orphan (`POST /api/admin/media/cleanup`), serta memulihkan snapshot terverifikasi melalui **Panel Admin → Pengaturan Situs → Cadangan Data** (`POST /api/admin/backups/restore` dengan autentikasi admin dan CSRF token).
 
 ### Sinkronisasi Off-Site Otomatis (`scripts/offsite-backup.sh`)
 Gunakan skrip `scripts/offsite-backup.sh` untuk menyalin `content/` (termasuk snapshot `.backup/`) dan `public/uploads/` ke server/bucket terpisah tanpa menyimpan kredensial di repositori.

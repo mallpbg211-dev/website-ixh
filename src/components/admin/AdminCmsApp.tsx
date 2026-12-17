@@ -62,6 +62,7 @@ import {
   SheetDescription,
   SheetTitle,
 } from '../ui/sheet';
+import { AdminGalleryManager } from './AdminGalleryManager';
 import { AdminSettingsPanel } from './AdminSettingsPanel';
 import { StudentsManager } from './StudentsManager';
 
@@ -118,12 +119,6 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
   const [newEventVenue, setNewEventVenue] = useState('SMPN 1 Bojongsari');
   const [newEventDesc, setNewEventDesc] = useState('');
 
-  const [galTitle, setGalTitle] = useState('');
-  const [galCategory, setGalCategory] = useState('');
-  const [galCaption, setGalCaption] = useState('');
-  const [galAlt, setGalAlt] = useState('');
-  const [galUrl, setGalUrl] = useState('');
-
   useEffect(() => {
     const meta = document.createElement('meta');
     meta.name = 'robots';
@@ -135,7 +130,7 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
     };
   }, []);
 
-  const loadDashboard = useCallback(async () => {
+  const loadDashboard = useCallback(async (options?: { preserveSettingsForm?: boolean }) => {
     const res = await fetch('/api/admin/dashboard', { cache: 'no-store' });
     if (res.status === 401) {
       setAuthenticated(false);
@@ -147,7 +142,9 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
     setStudentRows(json.students);
     setStudentsUpdatedAt(json.studentsUpdatedAt);
     setStructureRows(json.structure);
-    setSettingsForm(json.settings);
+    if (!options?.preserveSettingsForm) {
+      setSettingsForm(json.settings);
+    }
   }, []);
 
   useEffect(() => {
@@ -275,7 +272,7 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
 
   const uploadMediaFile = async (file: File, altText: string, credit: string): Promise<MediaAsset> => {
     const asset = await uploadMediaFast(file, altText, credit);
-    await loadDashboard();
+    await loadDashboard({ preserveSettingsForm: true });
     return asset;
   };
 
@@ -374,7 +371,7 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
         notifySuccess(`Agenda "${pendingDelete.label}" dihapus.`);
       } else if (pendingDelete.kind === 'gallery') {
         await adminFetch(`/api/admin/gallery/${pendingDelete.id}`, { method: 'DELETE' });
-        notifySuccess(`Foto galeri "${pendingDelete.label}" dihapus.`);
+        notifySuccess(`Item galeri "${pendingDelete.label}" dihapus.`);
       } else if (pendingDelete.kind === 'guestbook') {
         await adminFetch(`/api/admin/guestbook/${pendingDelete.id}`, { method: 'DELETE' });
         notifySuccess(`Pesan dari "${pendingDelete.label}" dihapus.`);
@@ -503,34 +500,20 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
     });
   };
 
-  const handleCreateGalleryItem = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!galUrl.trim()) {
-      setErrorBanner('URL foto wajib diisi atau pilih berkas gambar terlebih dahulu.');
-      return;
-    }
-    try {
-      await adminFetch('/api/admin/gallery', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: galTitle.trim(),
-          category: galCategory.trim(),
-          caption: galCaption.trim(),
-          imageUrl: galUrl.trim(),
-          imageAlt: galAlt.trim() || galTitle.trim() || 'Dokumentasi kelas IX-H',
-          published: true,
-          featured: true,
-        } satisfies Partial<GalleryItemRecord>),
-      });
-      setGalTitle('');
-      setGalCategory('');
-      setGalCaption('');
-      setGalAlt('');
-      setGalUrl('');
-      notifySuccess('Foto berhasil ditambahkan ke galeri publik.');
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Gagal menambahkan foto galeri.');
-    }
+  const handleSaveGalleryItem = async (
+    payload: Partial<GalleryItemRecord> & { youtubeUrl?: string },
+  ) => {
+    await adminFetch('/api/admin/gallery', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    notifySuccess(
+      payload.mediaType === 'video'
+        ? payload.published
+          ? 'Video berhasil disimpan dan diterbitkan ke galeri.'
+          : 'Video disimpan sebagai draf.'
+        : 'Item galeri berhasil disimpan.',
+    );
   };
 
   const handleCleanupOrphanMedia = async () => {
@@ -575,7 +558,7 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
       });
       notifySuccess('Pengaturan situs berhasil disimpan.');
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan situs.');
+      notifyError(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan situs.');
     }
   };
 
@@ -589,8 +572,8 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
 
   if (!authenticated) {
     return (
-      <div className="min-h-screen bg-[#17365D] flex items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-[32px] bg-white p-8 sm:p-10 ixh-shadow-card">
+      <div className="min-h-screen bg-[#17365D] flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-md rounded-[24px] sm:rounded-[32px] bg-white p-6 sm:p-10 ixh-shadow-card">
           <div className="flex items-center justify-between mb-6">
             <BrandMark variant="light" />
             <span className="rounded-full bg-[#EAF1F8] px-3 py-1 font-mono text-[11px] font-bold text-[#17365D]">
@@ -872,7 +855,7 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
               </button>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-5">
               {[
                 { label: 'Artikel Terbit', val: dashboard.counts.publishedArticles },
                 { label: 'Draft & Review', val: dashboard.counts.draftArticles },
@@ -886,18 +869,18 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
                   val: dashboard.settings.searchConsoleConnected ? 'Terhubung' : 'Belum Terhubung',
                 },
               ].map((stat, idx) => (
-                <div key={idx} className="rounded-2xl bg-white p-5 ixh-shadow-card">
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                <div key={idx} className="rounded-2xl bg-white p-4 sm:p-5 ixh-shadow-card">
+                  <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-500">
                     {stat.label}
                   </p>
-                  <p className="mt-2 text-2xl font-extrabold text-[#17365D] tabular-nums">
+                  <p className="mt-1.5 sm:mt-2 text-xl sm:text-2xl font-extrabold text-[#17365D] tabular-nums">
                     {stat.val}
                   </p>
                 </div>
               ))}
             </div>
 
-            <div className="rounded-3xl bg-white p-6 ixh-shadow-card">
+            <div className="rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-6 ixh-shadow-card">
               <h2 className="text-lg font-extrabold text-[#17365D] mb-4">Pembaruan Terakhir</h2>
               {dashboard.recentEdits.length === 0 ? (
                 <p className="text-sm text-slate-500">
@@ -1403,149 +1386,26 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
 
         {/* GALLERY & MEDIA TAB */}
         {activeTab === 'gallery' && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <h1 className="text-2xl font-extrabold text-[#17365D]">Galeri Foto &amp; Pustaka Media</h1>
-              <button
-                type="button"
-                disabled={cleaningOrphans}
-                onClick={() => void handleCleanupOrphanMedia()}
-                className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white hover:bg-[#EAF1F8] disabled:opacity-50 px-4 py-2 text-xs font-bold text-[#17365D] transition-colors cursor-pointer"
-              >
-                <Trash2 size={14} aria-hidden="true" />
-                <span>{cleaningOrphans ? 'Membersihkan...' : 'Bersihkan Media Orphan'}</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <form onSubmit={handleCreateGalleryItem} className="rounded-3xl bg-white p-6 ixh-shadow-card space-y-4">
-                <h2 className="text-base font-extrabold text-[#17365D]">Tambah Foto ke Galeri Publik</h2>
-                <input
-                  type="text"
-                  value={galTitle}
-                  onChange={(e) => setGalTitle(e.target.value)}
-                  placeholder="Judul foto (opsional)"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
-                <input
-                  type="text"
-                  value={galCategory}
-                  onChange={(e) => setGalCategory(e.target.value)}
-                  placeholder="Kategori (opsional, mis. Kegiatan Kelas)"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
-                <input
-                  type="text"
-                  value={galUrl}
-                  onChange={(e) => setGalUrl(e.target.value)}
-                  placeholder="URL Foto (atau pilih dari Media terunggah) *"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs"
-                />
-                <input
-                  type="text"
-                  value={galAlt}
-                  onChange={(e) => setGalAlt(e.target.value)}
-                  placeholder="Alt text deskriptif (opsional)"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
-                <input
-                  type="text"
-                  value={galCaption}
-                  onChange={(e) => setGalCaption(e.target.value)}
-                  placeholder="Keterangan singkat (opsional)"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
-                <div>
-                  <button
-                    type="submit"
-                    className="rounded-full bg-[#F5A31A] text-[#17365D] px-6 py-2.5 text-xs font-bold uppercase cursor-pointer"
-                  >
-                    Tambahkan ke Galeri
-                  </button>
-                </div>
-              </form>
-
-              <div className="rounded-3xl bg-white p-6 ixh-shadow-card space-y-4">
-                <h2 className="text-base font-extrabold text-[#17365D]">Unggah Berkas Gambar (JPG/PNG/WebP)</h2>
-                <p className="text-xs text-slate-600">
-                  Server memverifikasi tipe berkas asli (magic bytes) dan menolak berkas eksekusi maupun SVG/HTML. Maksimal 5 MB.
-                </p>
-                <label className="inline-flex items-center gap-2 rounded-full bg-[#17365D] text-white px-5 py-2.5 text-xs font-bold uppercase cursor-pointer">
-                  <Upload size={14} />
-                  <span>Pilih Berkas Gambar</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="sr-only"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      const alt = galAlt.trim() || file.name.replace(/\.[^.]+$/, '');
-                      try {
-                        const asset = await uploadMediaFile(file, alt, 'Dokumentasi IX-H');
-                        setGalUrl(asset.url);
-                        if (!galAlt) setGalAlt(asset.altText);
-                        notifySuccess(`Gambar "${asset.filename}" berhasil diunggah.`);
-                      } catch (err) {
-                        setErrorBanner(err instanceof Error ? err.message : 'Upload gagal.');
-                      }
-                    }}
-                  />
-                </label>
-
-                <div className="grid grid-cols-3 gap-3 pt-2">
-                  {dashboard.media
-                    .filter((m) => m.kind !== 'file')
-                    .map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => {
-                          setGalUrl(m.url);
-                          setGalAlt(m.altText);
-                        }}
-                        className="rounded-xl overflow-hidden border border-slate-200 hover:border-[#F5A31A] text-left cursor-pointer"
-                      >
-                        <img src={m.thumbUrl || m.url} alt={m.altText} className="w-full h-20 object-cover" />
-                        <p className="p-1.5 text-xs font-mono truncate">{m.filename}</p>
-                      </button>
-                    ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-3xl bg-white p-6 ixh-shadow-card">
-              <h2 className="text-base font-extrabold text-[#17365D] mb-4">
-                Daftar Foto Galeri ({dashboard.gallery.length})
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                {dashboard.gallery.map((g) => (
-                  <div key={g.id} className="rounded-2xl border border-slate-200 overflow-hidden">
-                    <img src={g.thumbUrl || g.imageUrl} alt={g.imageAlt} className="w-full h-36 object-cover" />
-                    <div className="p-3 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#17365D] truncate">{g.title || 'Tanpa judul'}</p>
-                        <p className="text-xs text-slate-500">{g.category || 'Tanpa kategori'}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPendingDelete({
-                            kind: 'gallery',
-                            id: g.id,
-                            label: g.title || 'Foto galeri',
-                          })
-                        }
-                        className="text-xs font-bold text-red-600 cursor-pointer"
-                      >
-                        Hapus
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+          <AdminGalleryManager
+            gallery={dashboard.gallery}
+            media={dashboard.media}
+            videoMaxMb={dashboard.videoMaxMb ?? 50}
+            csrfToken={csrfToken}
+            cleaningOrphans={cleaningOrphans}
+            onCleanupOrphans={handleCleanupOrphanMedia}
+            onUploadMediaFast={uploadMediaFast}
+            onUploadMediaFile={uploadMediaFile}
+            onSaveGalleryItem={handleSaveGalleryItem}
+            onRequestDelete={(g) =>
+              setPendingDelete({
+                kind: 'gallery',
+                id: g.id,
+                label: g.title || 'Item galeri',
+              })
+            }
+            onNotifySuccess={notifySuccess}
+            onNotifyError={notifyError}
+          />
         )}
 
         {/* GUESTBOOK MODERATION TAB */}
@@ -1689,6 +1549,7 @@ export function AdminCmsApp({ onPublicDataChanged }: { onPublicDataChanged: () =
             onChangeSettings={setSettingsForm}
             onSaveSettings={handleSaveSettings}
             csrfToken={csrfToken}
+            onUploadMediaFile={uploadMediaFile}
             onNotifySuccess={notifySuccess}
             onNotifyError={notifyError}
             onAfterRestore={() => {

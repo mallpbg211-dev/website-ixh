@@ -337,4 +337,109 @@ test.describe.serial('IX-H Public & Admin E2E Flows (Isolated Store)', () => {
     await page.getByRole('button', { name: /Keluar/i }).click();
     await expect(page.getByRole('heading', { name: /Masuk Panel Admin IX-H/i })).toBeVisible();
   });
+
+  test('video galeri (YouTube random + MP4 stream), Google Maps link, dan Media Sosial showcase di beranda', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await loginAdmin(page);
+
+    // 1. Tambah video YouTube kategori Random & uji consent wajib sebelum publish
+    await page.getByRole('button', { name: 'Galeri & Media' }).click();
+    await page.getByRole('radio', { name: 'Video' }).click();
+    const ytTitle = `Momen Random E2E ${Date.now().toString().slice(-4)}`;
+    await page.locator('#gal-video-title').fill(ytTitle);
+    await page.locator('#gal-video-category').selectOption('random');
+    await page.locator('#gal-video-date').fill('2026-10-14');
+    await page.locator('#gal-youtube-url').fill('https://youtu.be/dQw4w9WgXcQ');
+    await page.getByLabel(/Semua orang yang tampil di video telah menyetujui/i).check();
+    await page.getByRole('button', { name: 'Terbitkan Video ke Galeri' }).click();
+    await expect(page.getByText(ytTitle, { exact: true })).toBeVisible({ timeout: 10_000 });
+
+    // 2. Unggah video MP4 (mock buffer dengan header magic bytes ftyp) & terbitkan
+    const mp4Buf = Buffer.alloc(128);
+    mp4Buf.writeUInt32BE(20, 0);
+    mp4Buf.write('ftypisom', 4, 'ascii');
+    await page.getByRole('button', { name: 'Unggah File (MP4/WebM)' }).click();
+    const mp4Title = `Klip MP4 E2E ${Date.now().toString().slice(-4)}`;
+    await page.locator('#gal-video-title').fill(mp4Title);
+    await page.locator('#gal-video-category').selectOption('kegiatan');
+    await page.locator('input[type="file"][accept="video/mp4,video/webm,.mp4,.webm"]').setInputFiles({
+      name: 'klip-e2e.mp4',
+      mimeType: 'video/mp4',
+      buffer: mp4Buf,
+    });
+    await expect(page.getByText(/Video siap: \/uploads\/videos\/.+\.mp4/)).toBeVisible({
+      timeout: 10_000,
+    });
+    await page.getByLabel(/Semua orang yang tampil di video telah menyetujui/i).check();
+    await page.getByRole('button', { name: 'Terbitkan Video ke Galeri' }).click();
+    await expect(page.getByText(mp4Title, { exact: true })).toBeVisible({ timeout: 10_000 });
+
+    // Ambil URL MP4 untuk verifikasi HTTP 206 Range nanti
+    const uploadedMp4Path = await page.evaluate(async () => {
+      const res = await fetch('/api/public/site');
+      const json = (await res.json()) as {
+        gallery: Array<{ title: string; videoUrl?: string }>;
+      };
+      return json.gallery.find((g) => g.videoUrl)?.videoUrl ?? '';
+    });
+    expect(uploadedMp4Path).toMatch(/^\/uploads\/videos\/.+\.mp4$/);
+
+    // Verifikasi HTTP 206 Partial Content pada file video terunggah
+    const rangeRes = await page.request.get(`${E2E_BASE_URL}${uploadedMp4Path}`, {
+      headers: { Range: 'bytes=0-31' },
+    });
+    expect(rangeRes.status()).toBe(206);
+    expect(rangeRes.headers()['x-content-type-options']).toBe('nosniff');
+
+    // 3. Pengaturan: set Google Maps URL + unggah screenshot Instagram Showcase
+    await page.getByRole('button', { name: 'Pengaturan Situs' }).click();
+    await page.locator('#settings-maps-url').fill('https://maps.app.goo.gl/ixhBojongsariE2E');
+
+    await page.getByRole('tab', { name: /Media Sosial/i }).click();
+    await page.locator('#showcase-url-instagram').fill('https://www.instagram.com/9h_spendaboj/');
+    const igCard = page.locator('div.rounded-2xl', { has: page.locator('#showcase-url-instagram') });
+    await igCard.getByLabel('Tampilkan di Beranda').check();
+    await igCard.locator('input[type="file"][accept="image/jpeg,image/png,image/webp"]').setInputFiles({
+      name: 'ig-showcase-e2e.png',
+      mimeType: 'image/png',
+      buffer: TINY_PNG_BUFFER,
+    });
+    await expect(igCard.getByRole('button', { name: /Hapus Gambar/i })).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Simpan Pengaturan' }).click();
+    await expect(page.getByText(/Pengaturan situs berhasil disimpan/i).first()).toBeVisible({ timeout: 10_000 });
+
+    // 4. Cek Halaman Publik: /galeri (filter Video + Camcorder ● REC + ShareControl) & HomePage (Maps + Media Sosial)
+    await page.goto(`${E2E_BASE_URL}/galeri`, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /^Video \(/i }).click();
+    await expect(page.getByText(ytTitle)).toBeVisible();
+    await expect(page.getByText(mp4Title)).toBeVisible();
+
+    await page.getByRole('button', { name: new RegExp(`Lihat video: ${ytTitle}`, 'i') }).click();
+    const lightbox = page.getByRole('dialog');
+    await expect(lightbox).toBeVisible();
+    await expect(lightbox.getByText('REC')).toBeVisible();
+    await expect(lightbox.getByRole('button', { name: /Salin tautan/i })).toBeVisible();
+    await lightbox.getByRole('button', { name: 'Tutup lightbox' }).click();
+
+    // Cek Beranda: Media Sosial section & tombol Google Maps
+    await page.goto(`${E2E_BASE_URL}/`, { waitUntil: 'networkidle' });
+    await expect(page.locator('#media-sosial')).toBeVisible();
+    await expect(page.locator('#media-sosial').getByText(/Tangkapan layar per/i)).toBeVisible();
+    await expect(page.getByRole('link', { name: /Buka di Google Maps/i }).first()).toHaveAttribute(
+      'href',
+      'https://maps.app.goo.gl/ixhBojongsariE2E',
+    );
+
+    // 5. Bersihkan item video uji di admin
+    await page.goto(`${E2E_BASE_URL}/admin`, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Galeri & Media' }).click();
+    for (const t of [ytTitle, mp4Title]) {
+      const card = page.locator('div', { hasText: t }).filter({ has: page.getByRole('button', { name: 'Hapus' }) }).last();
+      await card.getByRole('button', { name: 'Hapus' }).click();
+      await page.getByRole('button', { name: /Ya, Hapus/i }).click();
+      await expect(page.getByText(t, { exact: true })).toBeHidden();
+    }
+  });
 });

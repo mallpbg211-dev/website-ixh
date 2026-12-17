@@ -112,28 +112,28 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
         backgroundImage={settings.pageBanners?.students || settings.heroSlides[0]?.imageUrl}
       />
 
-      <section className="ixh-night py-16 lg:py-20">
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+      <section className="ixh-night py-8 sm:py-14 lg:py-18">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-6 mb-5 sm:mb-8">
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.08em] text-[#F5A31A] mb-2">
+              <p className="text-xs font-bold uppercase tracking-[0.08em] text-[#F5A31A] mb-1.5 sm:mb-2">
                 Direktori siswa IX-H
               </p>
               <h2 className="ixh-night-heading text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
                 Anggota Kelas
               </h2>
             </div>
-            <p className="text-sm text-white/80 max-w-md">
+            <p className="text-xs sm:text-sm text-white/80 max-w-md">
               Ketuk kartu siswa untuk membuka kartu identitas lengkap. Hanya siswa berstatus terpublikasi yang ditampilkan.
             </p>
           </div>
 
           {/* Search & Filter Controls */}
-          <div className="ixh-night-card p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 mb-10">
+          <div className="ixh-night-card p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 mb-6 sm:mb-8">
             <div className="relative flex-1 max-w-md">
               <Search
                 size={18}
-                className="absolute left-4 top-1/2 -translate-y-1/2 text-[#F5A31A]"
+                className="absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 text-[#F5A31A]"
                 aria-hidden="true"
               />
               <label htmlFor="student-search" className="sr-only">
@@ -144,8 +144,8 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
                 type="search"
                 value={query}
                 onChange={(e) => handleQueryChange(e.target.value)}
-                placeholder="Cari nama, nomor absen, atau peran..."
-                className="w-full rounded-xl bg-[#0F2542]/80 pl-11 pr-4 min-h-[44px] py-2.5 text-sm text-white placeholder:text-white/60 border border-white/15 focus-visible:outline-2 focus-visible:outline-[#F5A31A]"
+                placeholder="Cari nama atau #absen..."
+                className="w-full rounded-xl bg-[#0F2542]/80 pl-10 sm:pl-11 pr-4 min-h-[44px] py-2 text-sm text-white placeholder:text-white/60 border border-white/15 focus-visible:outline-2 focus-visible:outline-[#F5A31A]"
               />
             </div>
 
@@ -206,7 +206,7 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
                 {pagedStudents.map((student, idx) => {
                   const linkedOfficer = structure.find((o) => o.studentId === student.id);
                   const effectiveRole = linkedOfficer?.role || student.roleLabel?.trim() || '';
@@ -218,22 +218,22 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
                     <article
                       key={student.id}
                       style={{ animationDelay: `${Math.min(idx, 7) * 60}ms` }}
-                      className="group relative ixh-night-card ixh-card-tilt p-4 sm:p-6 flex flex-col items-center text-center hover:border-white/30 hover:bg-white/[0.11]"
+                      className="group relative ixh-night-card ixh-card-tilt p-3.5 sm:p-6 flex flex-col items-center text-center hover:border-white/30 hover:bg-white/[0.11]"
                     >
                       <PersonAvatar
                         name={student.name}
                         photoUrl={showPhoto ? student.photoUrl : undefined}
                         photoAlt={student.photoAlt || `${student.name} - ${effectiveRole || 'Siswa IX-H'}`}
-                        sizeClassName="w-24 h-24 sm:w-28 sm:h-28"
-                        textClassName="text-2xl"
+                        sizeClassName="w-20 h-20 sm:w-28 sm:h-28"
+                        textClassName="text-xl sm:text-2xl"
                         className={hasRole ? 'ring-[3px] ring-[#F5A31A] border-transparent' : 'ring-[3px] ring-[#3978B9] border-transparent'}
                       />
 
-                      <p className="mt-4 font-mono text-xs font-semibold text-[#F5A31A] tabular-nums">
+                      <p className="mt-3 sm:mt-4 font-mono text-xs font-semibold text-[#F5A31A] tabular-nums">
                         #{String(student.number).padStart(2, '0')}
                       </p>
 
-                      <h3 className="mt-1 text-base sm:text-lg font-extrabold text-white leading-snug">
+                      <h3 className="mt-1 text-sm sm:text-lg font-extrabold text-white leading-snug">
                         <button
                           type="button"
                           onClick={() => setQueryParams((p) => p.set('kartu', student.id))}
@@ -245,7 +245,7 @@ export function StudentsPage({ data }: { data: PublicSitePayload }) {
                       </h3>
 
                       {effectiveRole && (
-                        <span className="mt-2 inline-block rounded-full bg-[#F5A31A] text-[#17365D] px-3 py-0.5 text-xs font-semibold tracking-[0.02em]">
+                        <span className="mt-1.5 sm:mt-2 inline-block rounded-full bg-[#F5A31A] text-[#17365D] px-2.5 sm:px-3 py-0.5 text-[11px] sm:text-xs font-semibold tracking-[0.02em]">
                           {effectiveRole}
                         </span>
                       )}

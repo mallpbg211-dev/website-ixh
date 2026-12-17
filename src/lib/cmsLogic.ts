@@ -9,6 +9,7 @@ import type {
   PublicArticleSummary,
   SeoPreflightCheck,
   SiteSettings,
+  SocialShowcaseConfig,
   StudentRecord,
 } from './types';
 import {
@@ -20,6 +21,9 @@ import {
   getArticleTipTapDoc,
   isValidArticleLinkHref,
 } from './articleDoc';
+import { getGalleryMediaType, isValidLocalPosterUrl } from './videoUtils';
+
+export * from './videoUtils';
 
 export function slugify(input: string): string {
   return input
@@ -77,6 +81,12 @@ export function getCanonicalArticleUrl(origin: string, slug: string): string {
   const cleanOrigin = origin.replace(/\/+$/, '');
   const cleanSlug = slugify(slug);
   return `${cleanOrigin}/berita/${cleanSlug}`;
+}
+
+export function getCanonicalPublicUrl(origin: string, relativePath: string): string {
+  const cleanOrigin = (origin || 'https://ixh-hub.my.id').trim().replace(/\/+$/, '');
+  const cleanRel = relativePath.startsWith('/') ? relativePath : `/${relativePath}`;
+  return `${cleanOrigin}${cleanRel}`;
 }
 
 export function runArticleSeoPreflight(
@@ -302,13 +312,15 @@ export function computePublicStats(params: {
   const now = params.now ?? new Date();
   const publishedArticles = params.articles.filter((a) => isArticlePubliclyVisible(a, now)).length;
   const publishedEvents = params.events.filter((e) => e.publishStatus === 'published').length;
-  const publishedGallery = params.gallery.filter((g) => g.published).length;
+  const publishedGalleryPhotos = params.gallery.filter(
+    (g) => g.published && getGalleryMediaType(g) === 'photo',
+  ).length;
   const publishedOfficers = params.structure.filter((s) => s.published).length;
 
   return {
     students: params.settings.studentCount,
     officers: publishedOfficers,
-    galleryPhotos: publishedGallery,
+    galleryPhotos: publishedGalleryPhotos,
     articlesAndEvents: publishedArticles + publishedEvents,
   };
 }
@@ -463,7 +475,7 @@ export function searchSiteContent(
     { id: 'page-about', title: 'Tentang Kami: Visi, Misi & Nilai Kelas', subtitle: 'Profil resmi kelas IX-H periode 2024/2027', kind: 'Halaman', href: '/tentang-kami' },
     { id: 'page-students', title: 'Anggota', subtitle: 'Direktori resmi siswa IX-H SMPN 1 Bojongsari', kind: 'Halaman', href: '/anggota' },
     { id: 'page-structure', title: 'Struktur Kelas & Wali Kelas', subtitle: 'Ibu Nunung, S.Pd dan jajaran pengurus kelas', kind: 'Halaman', href: '/struktur' },
-    { id: 'page-gallery', title: 'Galeri Foto Kelas', subtitle: 'Dokumentasi kegiatan dan kenangan kelas IX-H', kind: 'Halaman', href: '/galeri' },
+    { id: 'page-gallery', title: 'Galeri Foto & Video Kelas', subtitle: 'Dokumentasi foto, video kegiatan, dan kenangan kelas IX-H', kind: 'Halaman', href: '/galeri' },
     { id: 'page-news', title: 'Berita & Pengumuman', subtitle: 'Arsip kabar, laporan kegiatan, dan pengumuman kelas', kind: 'Halaman', href: '/berita' },
     { id: 'page-events', title: 'Agenda & Jadwal Acara', subtitle: 'Kegiatan mendatang dan arsip agenda IX-H', kind: 'Halaman', href: '/agenda' },
     { id: 'page-guestbook', title: 'Buku Tamu IX-H', subtitle: 'Kirim pesan atau kesan untuk kelas IX-H', kind: 'Halaman', href: '/buku-tamu' },
@@ -1100,7 +1112,186 @@ export function validateSettingsInput(
       }
     }
   }
+  if (s.mapsUrl !== undefined) {
+    const mapsCheck = validateGoogleMapsUrl(s.mapsUrl);
+    if (!mapsCheck.valid) {
+      return { valid: false, error: mapsCheck.error };
+    }
+  }
+  if (s.instagramShowcase !== undefined) {
+    const igShowcaseCheck = validateSocialShowcaseInput('instagram', s.instagramShowcase);
+    if (!igShowcaseCheck.valid) {
+      return { valid: false, error: igShowcaseCheck.error };
+    }
+  }
+  if (s.tiktokShowcase !== undefined) {
+    const ttShowcaseCheck = validateSocialShowcaseInput('tiktok', s.tiktokShowcase);
+    if (!ttShowcaseCheck.valid) {
+      return { valid: false, error: ttShowcaseCheck.error };
+    }
+  }
   return { valid: true };
+}
+
+const GOOGLE_MAPS_SHORT_HOSTS = new Set(['maps.app.goo.gl']);
+const GOOGLE_MAPS_DEDICATED_HOSTS = new Set(['maps.google.com', 'maps.google.co.id']);
+const GOOGLE_MAPS_WEB_HOSTS = new Set([
+  'google.com',
+  'www.google.com',
+  'google.co.id',
+  'www.google.co.id',
+]);
+
+export function validateGoogleMapsUrl(
+  raw: unknown,
+): { valid: true; normalized: string } | { valid: false; error: string } {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) {
+    return { valid: true, normalized: '' };
+  }
+  if (/[\s\u0000-\u001F]/.test(trimmed)) {
+    return { valid: false, error: 'Tautan Google Maps tidak valid.' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, error: 'Tautan Google Maps tidak valid.' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { valid: false, error: 'Tautan Google Maps wajib menggunakan protokol https://.' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isShort = GOOGLE_MAPS_SHORT_HOSTS.has(host);
+  const isDedicated = GOOGLE_MAPS_DEDICATED_HOSTS.has(host);
+  const isGooGlMaps = host === 'goo.gl' && parsed.pathname.startsWith('/maps/');
+  const isGoogleMapsPath =
+    GOOGLE_MAPS_WEB_HOSTS.has(host) &&
+    (parsed.pathname === '/maps' || parsed.pathname.startsWith('/maps/'));
+
+  if (!isShort && !isDedicated && !isGooGlMaps && !isGoogleMapsPath) {
+    return {
+      valid: false,
+      error: 'Host tautan peta harus berasal dari Google Maps (google.com/maps, maps.google.com, atau maps.app.goo.gl).',
+    };
+  }
+  return { valid: true, normalized: parsed.toString() };
+}
+
+const INSTAGRAM_SHOWCASE_HOSTS = new Set(['instagram.com', 'www.instagram.com', 'm.instagram.com']);
+const TIKTOK_SHOWCASE_HOSTS = new Set([
+  'tiktok.com',
+  'www.tiktok.com',
+  'm.tiktok.com',
+  'vm.tiktok.com',
+]);
+
+export function getDefaultShowcaseAltText(platform: 'instagram' | 'tiktok'): string {
+  return platform === 'instagram'
+    ? 'Tangkapan layar profil Instagram kelas IX-H'
+    : 'Tangkapan layar profil TikTok kelas IX-H';
+}
+
+export function validateSocialShowcaseInput(
+  platform: 'instagram' | 'tiktok',
+  incoming: unknown,
+): { valid: true; normalized: SocialShowcaseConfig } | { valid: false; error: string } {
+  const defaultAlt = getDefaultShowcaseAltText(platform);
+  const platformName = platform === 'instagram' ? 'Instagram' : 'TikTok';
+
+  if (incoming === undefined || incoming === null) {
+    return {
+      valid: true,
+      normalized: {
+        enabled: false,
+        profileUrl: '',
+        screenshotUrl: '',
+        altText: defaultAlt,
+        screenshotUpdatedAt: '',
+      },
+    };
+  }
+
+  if (typeof incoming !== 'object' || Array.isArray(incoming)) {
+    return { valid: false, error: `Konfigurasi showcase ${platformName} tidak valid.` };
+  }
+
+  const obj = incoming as Partial<SocialShowcaseConfig>;
+  const enabled = Boolean(obj.enabled);
+  const rawProfileUrl = String(obj.profileUrl ?? '').trim();
+  let normalizedProfileUrl = '';
+
+  if (rawProfileUrl) {
+    if (/[\s\u0000-\u001F]/.test(rawProfileUrl)) {
+      return { valid: false, error: `Tautan profil ${platformName} tidak valid.` };
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(rawProfileUrl);
+    } catch {
+      return { valid: false, error: `Tautan profil ${platformName} harus berupa URL yang valid.` };
+    }
+    if (parsed.protocol !== 'https:') {
+      return { valid: false, error: `Tautan profil ${platformName} wajib memakai https://.` };
+    }
+    const host = parsed.hostname.toLowerCase();
+    const allowedHosts = platform === 'instagram' ? INSTAGRAM_SHOWCASE_HOSTS : TIKTOK_SHOWCASE_HOSTS;
+    if (!allowedHosts.has(host)) {
+      return {
+        valid: false,
+        error:
+          platform === 'instagram'
+            ? 'Tautan profil Instagram harus berasal dari domain instagram.com.'
+            : 'Tautan profil TikTok harus berasal dari domain tiktok.com atau vm.tiktok.com.',
+      };
+    }
+    normalizedProfileUrl = parsed.toString();
+  }
+
+  const screenshotUrl = String(obj.screenshotUrl ?? '').trim();
+  if (screenshotUrl && !isValidLocalPosterUrl(screenshotUrl)) {
+    return {
+      valid: false,
+      error: `Tangkapan layar ${platformName} harus berupa berkas gambar (JPG, PNG, WebP) yang diunggah ke /uploads/.`,
+    };
+  }
+
+  const altText = String(obj.altText ?? '').trim() || defaultAlt;
+  let screenshotUpdatedAt = String(obj.screenshotUpdatedAt ?? '').trim();
+  if (screenshotUpdatedAt) {
+    const dt = new Date(screenshotUpdatedAt);
+    if (Number.isNaN(dt.getTime())) {
+      screenshotUpdatedAt = '';
+    }
+  }
+
+  return {
+    valid: true,
+    normalized: {
+      enabled,
+      profileUrl: normalizedProfileUrl,
+      screenshotUrl,
+      altText,
+      screenshotUpdatedAt,
+    },
+  };
+}
+
+export function isSocialShowcaseVisible(config: SocialShowcaseConfig | undefined): boolean {
+  if (!config || !config.enabled) return false;
+  return Boolean(config.screenshotUrl?.trim() && config.profileUrl?.trim());
+}
+
+export function formatShowcaseUpdatedMonthYear(isoDate: string | undefined): string {
+  const trimmed = (isoDate ?? '').trim();
+  if (!trimmed) return '';
+  const dt = new Date(trimmed);
+  if (Number.isNaN(dt.getTime())) return '';
+  const label = new Intl.DateTimeFormat('id-ID', {
+    month: 'short',
+    year: 'numeric',
+  }).format(dt);
+  return `Tangkapan layar per ${label}`;
 }
 
 export interface RouteMetaResult {

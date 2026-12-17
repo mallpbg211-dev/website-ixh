@@ -118,6 +118,14 @@ export function IxhMonument3D({
   }, []);
 
   useEffect(() => {
+    const mdMq = window.matchMedia('(min-width: 768px)');
+    const syncDock = () => setDockOpen(mdMq.matches);
+    syncDock();
+    mdMq.addEventListener('change', syncDock);
+    return () => mdMq.removeEventListener('change', syncDock);
+  }, []);
+
+  useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
 
@@ -493,10 +501,10 @@ export function IxhMonument3D({
   return (
     <div
       ref={containerRef}
-      className="w-full rounded-[28px] overflow-hidden bg-[#0C1E38] border border-[#17365D]/15 ixh-shadow-card select-none flex flex-col"
+      className="w-full rounded-2xl sm:rounded-[28px] overflow-hidden bg-[#0C1E38] border border-[#17365D]/15 ixh-shadow-card select-none flex flex-col"
       aria-label="Monumen 3D Interaktif Lambang IX-H"
     >
-      <div className="relative w-full h-[360px] sm:h-[450px] lg:h-[510px] overflow-hidden">
+      <div className="relative w-full h-[320px] sm:h-[440px] lg:h-[510px] overflow-hidden">
         <div ref={canvasMountRef} className="absolute inset-0" />
 
         {isCoarsePointer && !touchActive && (

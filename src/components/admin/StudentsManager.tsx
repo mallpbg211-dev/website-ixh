@@ -3,21 +3,21 @@ import {
   AlertTriangle,
   Camera,
   Check,
-  ChevronDown,
-  ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
   ImagePlus,
   ListPlus,
   Loader2,
-  RotateCcw,
   Save,
   Search,
+  Trash2,
   Upload,
-  X,
 } from 'lucide-react';
 import {
   assignBulkFilesToStudents,
+  filterStudentsForDirectory,
   isSupportedStudentPhotoFile,
   MAX_BULK_RAW_FILE_BYTES,
   optimizeStudentPhotoToDataUrl,
@@ -25,22 +25,15 @@ import {
   partitionBulkStudentFiles,
   reassignQueueItemTarget,
   type RejectedBulkFile,
+  type StudentFilterMode,
 } from '../../lib/studentBulkUpload';
 import type { MediaAsset, StudentRecord } from '../../lib/types';
 import { PersonAvatar } from '../ui/PersonAvatar';
-
-type StudentFilter = 'all' | 'missing-photo' | 'has-photo' | 'hidden';
-type QueueItemStatus = 'pending' | 'uploading' | 'done' | 'error';
-
-interface BulkQueueItem {
-  id: string;
-  file: File;
-  previewUrl: string;
-  targetIndex: number | null;
-  matchReason: 'number' | 'name' | 'empty-slot' | 'unassigned' | 'manual';
-  status: QueueItemStatus;
-  errorMessage?: string;
-}
+import {
+  BulkPhotoQueueDialog,
+  PasteNamesDialog,
+  type BulkQueueItem,
+} from './StudentDirectoryModals';
 
 interface StudentsManagerProps {
   studentRows: StudentRecord[];
@@ -72,27 +65,37 @@ export function StudentsManager({
   onError,
 }: StudentsManagerProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [filter, setFilter] = useState<StudentFilter>('all');
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState<StudentFilterMode>('all');
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const [uploadingIds, setUploadingIds] = useState<Record<string, boolean>>({});
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Tempel daftar nama massal
+  // Dialog Tempel Nama
   const [showPasteNames, setShowPasteNames] = useState(false);
   const [pasteNamesText, setPasteNamesText] = useState('');
   const [autoPublishPasted, setAutoPublishPasted] = useState(true);
 
-  // Antrean unggah foto massal
+  // Dialog Antrean Unggah Foto Massal
   const [bulkQueue, setBulkQueue] = useState<BulkQueueItem[]>([]);
   const [rejectedFiles, setRejectedFiles] = useState<RejectedBulkFile[]>([]);
   const [queueWarning, setQueueWarning] = useState<string | null>(null);
   const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number } | null>(null);
   const bulkInputRef = useRef<HTMLInputElement | null>(null);
-  const singleInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const singleInputRef = useRef<HTMLInputElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const editorCardRef = useRef<HTMLDivElement | null>(null);
 
-  // Bersihkan object URL saat unmount
+  const handleSelectSeat = (idx: number) => {
+    setSelectedIndex(idx);
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      window.requestAnimationFrame(() => {
+        editorCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
+  };
+
   const bulkQueueRef = useRef<BulkQueueItem[]>([]);
   bulkQueueRef.current = bulkQueue;
   useEffect(() => {
@@ -102,6 +105,10 @@ export function StudentsManager({
       }
     };
   }, []);
+
+  // Pastikan indeks terpilih selalu aman
+  const safeSelectedIndex = Math.min(Math.max(0, selectedIndex), Math.max(0, studentRows.length - 1));
+  const selectedStudent = studentRows[safeSelectedIndex];
 
   const clearBulkQueue = () => {
     for (const item of bulkQueue) {
@@ -130,24 +137,16 @@ export function StudentsManager({
     };
   }, [studentRows]);
 
-  const filteredStudents = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return studentRows
-      .map((stu, idx) => ({ stu, idx }))
-      .filter(({ stu }) => {
-        const hasPhoto = Boolean((stu.photoUrl ?? '').trim());
-        if (filter === 'missing-photo' && hasPhoto) return false;
-        if (filter === 'has-photo' && !hasPhoto) return false;
-        if (filter === 'hidden' && !(stu.hidePhoto || !stu.published)) return false;
-        if (!q) return true;
-        const numStr = `#${String(stu.number).padStart(2, '0')} ${stu.number}`;
-        return (
-          stu.name.toLowerCase().includes(q) ||
-          (stu.roleLabel ?? '').toLowerCase().includes(q) ||
-          numStr.includes(q)
-        );
-      });
-  }, [studentRows, filter, searchQuery]);
+  const matchingIndexSet = useMemo(() => {
+    const matched = filterStudentsForDirectory(studentRows, {
+      searchQuery,
+      filter,
+      range: 'all',
+    });
+    return new Set(matched.map((item) => item.idx));
+  }, [studentRows, searchQuery, filter]);
+
+  const hasActiveFilter = Boolean(searchQuery.trim()) || filter !== 'all';
 
   const updateStudent = (idx: number, patch: Partial<StudentRecord>) => {
     const next = [...studentRows];
@@ -192,7 +191,6 @@ export function StudentsManager({
       const chosenUrl = asset.thumbUrl || asset.url;
       const nextAlt = stu.photoAlt?.trim() || `Foto ${labelName} kelas IX-H`;
 
-      // Gunakan PATCH per siswa agar perubahan pada siswa lain tidak tertimpa
       await onPatchStudent(
         stu.id,
         {
@@ -385,27 +383,38 @@ export function StudentsManager({
   ).length;
   const photoPct = Math.round((stats.withPhoto / Math.max(1, stats.total)) * 100);
 
+  const selectedHasPhoto = Boolean((selectedStudent?.photoUrl ?? '').trim());
+  const isSelectedUploading = selectedStudent ? Boolean(uploadingIds[selectedStudent.id]) : false;
+
   return (
-    <div className="space-y-5 pb-16">
-      {/* Header & Ringkasan Progres */}
-      <div className="rounded-3xl bg-white p-5 sm:p-6 ixh-shadow-card border border-slate-100 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1 max-w-xl">
-            <h1 className="text-2xl font-extrabold text-[#17365D]">
+    <div className="space-y-3.5 pb-20">
+      {/* Header & Aksi Utama */}
+      <div className="rounded-2xl bg-white p-4 ixh-shadow-card border border-slate-100 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#17365D]">
               Direktori 32 Siswa IX-H
             </h1>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Klik foto siswa untuk langsung unggah &amp; simpan otomatis per siswa, atau pilih banyak foto lewat <strong>Unggah Banyak Foto</strong> (maksimal 32 foto per antrean, otomatis dikecilkan agar cepat). Jangan masukkan NIS, tanggal lahir, atau kontak pribadi.
-            </p>
+            <div className="flex items-center gap-2">
+              <div className="w-20 h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full bg-[#245A92] transition-all duration-300"
+                  style={{ width: `${photoPct}%` }}
+                />
+              </div>
+              <span className="text-xs font-semibold text-[#17365D] tabular-nums">
+                Foto {stats.withPhoto}/{stats.total} • Publik {stats.published}/{stats.total}
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowPasteNames((v) => !v)}
-              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-[#17365D] px-4 py-2.5 text-xs font-bold cursor-pointer transition-colors"
+              onClick={() => setShowPasteNames(true)}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-[#17365D] px-3.5 py-1.5 text-xs font-bold cursor-pointer transition-colors"
             >
-              <ListPlus size={15} />
+              <ListPlus size={14} />
               <span>Tempel Daftar Nama</span>
             </button>
 
@@ -413,9 +422,9 @@ export function StudentsManager({
               type="button"
               onClick={() => bulkInputRef.current?.click()}
               disabled={bulkProgress !== null}
-              className="inline-flex items-center gap-2 rounded-full bg-[#17365D] hover:bg-[#1E477A] text-white px-4 py-2.5 text-xs font-bold cursor-pointer transition-colors disabled:opacity-60"
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#17365D] hover:bg-[#1E477A] text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer transition-colors disabled:opacity-60"
             >
-              <ImagePlus size={15} />
+              <ImagePlus size={14} />
               <span>Unggah Banyak Foto</span>
             </button>
             <input
@@ -436,34 +445,22 @@ export function StudentsManager({
               type="button"
               onClick={handleSaveManual}
               disabled={saving}
-              className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold cursor-pointer transition-all ${
+              className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold cursor-pointer transition-all ${
                 dirty
-                  ? 'bg-[#F5A31A] text-[#17365D] shadow-sm ring-2 ring-[#F5A31A]/40'
+                  ? 'bg-[#F5A31A] text-[#17365D] ring-2 ring-[#F5A31A]/40'
                   : 'bg-[#F5A31A]/85 hover:bg-[#F5A31A] text-[#17365D]'
               }`}
             >
-              {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
               <span>{dirty ? 'Simpan Perubahan' : 'Simpan 32 Data'}</span>
             </button>
           </div>
         </div>
 
-        {/* Progres Bar & Filter Cepat */}
-        <div className="pt-2 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-[240px]">
-            <div className="w-32 h-2 rounded-full bg-slate-100 overflow-hidden">
-              <div
-                className="h-full bg-[#245A92] transition-all duration-300"
-                style={{ width: `${photoPct}%` }}
-              />
-            </div>
-            <span className="text-xs font-semibold text-[#17365D] tabular-nums">
-              Foto {stats.withPhoto}/{stats.total} • Publik {stats.published}/{stats.total}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 sm:flex-initial sm:w-52">
+        {/* Pencarian & Filter */}
+        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 flex-1">
+            <div className="relative w-full sm:w-56">
               <Search
                 size={14}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
@@ -482,14 +479,17 @@ export function StudentsManager({
                 { id: 'all', label: `Semua (${stats.total})` },
                 { id: 'missing-photo', label: `Belum Foto (${stats.missingPhoto})` },
                 { id: 'has-photo', label: `Berfoto (${stats.withPhoto})` },
-                { id: 'hidden', label: `Draft/Tutup (${stats.hiddenPhoto + (stats.total - stats.published)})` },
+                {
+                  id: 'hidden',
+                  label: `Draft (${stats.hiddenPhoto + (stats.total - stats.published)})`,
+                },
               ] as const
             ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setFilter(tab.id)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                className={`rounded-full px-2.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
                   filter === tab.id
                     ? 'bg-[#17365D] text-white'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -499,482 +499,466 @@ export function StudentsManager({
               </button>
             ))}
           </div>
+
+          {hasActiveFilter && (
+            <span className="text-xs font-semibold text-[#245A92] tabular-nums">
+              {matchingIndexSet.size} kursi cocok
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Ringkasan Berkas Ditolak (tidak pernah membuang berkas diam-diam) */}
-      {rejectedFiles.length > 0 && (
+      {/* Peringatan berkas ditolak */}
+      {rejectedFiles.length > 0 && bulkQueue.length === 0 && (
         <div
           role="alert"
-          className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-950 space-y-2"
+          className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-950 flex items-center justify-between gap-2"
         >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 font-bold">
-              <AlertTriangle size={15} className="text-amber-700 shrink-0" />
-              <span>
-                {bulkQueue.length} berkas diterima, {rejectedFiles.length} berkas ditolak:
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle size={14} className="text-amber-700 shrink-0" />
+            <span>{rejectedFiles.length} berkas terakhir ditolak (format/ukuran tidak sesuai).</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRejectedFiles([])}
+            className="text-amber-800 hover:underline font-bold cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {/* Workspace 2 Kolom: Kiri Peta 32 Kursi (ala Bioskop), Kanan Editor Kursi Terpilih */}
+      <div className="grid grid-cols-1 xl:grid-cols-[1.35fr_1fr] gap-4 items-start">
+        {/* KIRI: Peta 32 Kursi Siswa */}
+        <div className="rounded-2xl bg-white p-4 ixh-shadow-card border border-slate-100 space-y-3">
+          <div className="rounded-full bg-[#EAF1F8] py-1 px-3 text-center text-[10px] font-extrabold tracking-wider uppercase text-[#245A92]">
+            Peta 32 Kursi Siswa • Klik Kursi untuk Edit atau Seret Foto Langsung
+          </div>
+
+          <div
+            role="listbox"
+            aria-label="Pilih kursi siswa #01 hingga #32"
+            className="grid grid-cols-4 sm:grid-cols-8 gap-1.5"
+          >
+            {studentRows.map((stu, idx) => {
+              const isSelected = idx === safeSelectedIndex;
+              const isUploading = Boolean(uploadingIds[stu.id]);
+              const isDragOver = dragOverId === stu.id;
+              const hasPhoto = Boolean((stu.photoUrl ?? '').trim());
+              const hasName = Boolean(stu.name.trim());
+              const isMatch = matchingIndexSet.has(idx);
+              const shortName = stu.name.trim()
+                ? stu.name.trim().split(/\s+/)[0]
+                : 'Kosong';
+
+              let seatToneClass =
+                'border-slate-200 bg-slate-50/80 text-slate-600 hover:bg-slate-100';
+              if (hasName && hasPhoto && stu.published) {
+                seatToneClass =
+                  'border-emerald-300 bg-emerald-50/55 text-[#17365D] hover:bg-emerald-100/60';
+              } else if (hasName || hasPhoto) {
+                seatToneClass =
+                  'border-[#245A92]/30 bg-[#EAF1F8]/65 text-[#17365D] hover:bg-[#EAF1F8]';
+              }
+              if (isSelected) {
+                seatToneClass =
+                  'border-[#17365D] bg-[#F5A31A]/18 text-[#17365D] ring-2 ring-[#F5A31A] shadow-xs';
+              }
+              if (isDragOver) {
+                seatToneClass =
+                  'border-[#245A92] bg-[#EAF1F8] ring-2 ring-[#245A92]';
+              }
+
+              return (
+                <button
+                  key={stu.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  aria-label={`Kursi #${String(stu.number).padStart(2, '0')} ${stu.name.trim() || 'Belum dinamai'}`}
+                  title={`#${String(stu.number).padStart(2, '0')} — ${stu.name.trim() || 'Belum dinamai'}`}
+                  onClick={() => handleSelectSeat(idx)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverId(stu.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverId === stu.id) setDragOverId(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOverId(null);
+                    setSelectedIndex(idx);
+                    const file = e.dataTransfer.files?.[0];
+                    if (file) void handleSinglePhotoUpload(idx, file);
+                  }}
+                  className={`relative rounded-xl border p-1.5 min-h-[66px] flex flex-col items-center justify-between gap-1 cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#245A92] ${seatToneClass} ${
+                    !isMatch ? 'opacity-30' : ''
+                  }`}
+                >
+                  <div className="w-full flex items-center justify-between px-0.5">
+                    <span className="font-mono text-[10px] font-bold tabular-nums leading-none">
+                      {String(stu.number).padStart(2, '0')}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        stu.hidePhoto
+                          ? 'bg-amber-500'
+                          : hasPhoto && stu.published
+                            ? 'bg-emerald-500'
+                            : hasName
+                              ? 'bg-[#245A92]'
+                              : 'bg-slate-300'
+                      }`}
+                    />
+                  </div>
+
+                  {isUploading ? (
+                    <div className="w-7 h-7 rounded-full bg-[#17365D]/15 flex items-center justify-center">
+                      <Loader2 size={13} className="animate-spin text-[#17365D]" />
+                    </div>
+                  ) : (
+                    <PersonAvatar
+                      name={stu.name.trim() || String(stu.number).padStart(2, '0')}
+                      photoUrl={stu.hidePhoto ? '' : stu.photoUrl}
+                      photoAlt={stu.photoAlt}
+                      sizeClassName="w-7 h-7"
+                      textClassName="text-[10px]"
+                    />
+                  )}
+
+                  <span className="w-full truncate text-center text-[10px] font-semibold leading-tight">
+                    {shortName}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Legenda Status Kursi */}
+          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#F5A31A]/40 border border-[#17365D]" />
+                Dipilih
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-100 border border-emerald-400" />
+                Berfoto &amp; Tampil
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#EAF1F8] border border-[#245A92]/40" />
+                Terisi (Belum Foto)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-slate-100 border border-slate-300" />
+                Kosong / Draft
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setRejectedFiles([])}
-              className="text-amber-800 hover:underline font-semibold cursor-pointer"
-            >
-              Tutup
-            </button>
-          </div>
-          <ul className="list-disc pl-5 space-y-0.5 max-h-28 overflow-y-auto">
-            {rejectedFiles.map((rf, i) => (
-              <li key={`${rf.filename}-${i}`}>
-                <span className="font-mono font-semibold">{rf.filename}</span> — {rf.reason}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {/* Panel Tempel 32 Nama Sekaligus */}
-      {showPasteNames && (
-        <div className="rounded-3xl bg-[#EAF1F8] border border-[#245A92]/20 p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-[#17365D]">
-                Tempel Daftar Nama Siswa (Maksimal 32 Baris)
-              </h2>
-              <p className="text-xs text-slate-600">
-                Salin langsung kolom nama dari Excel/Google Sheets/WhatsApp. Penomoran di awal baris (seperti &ldquo;1. &rdquo;) otomatis dibersihkan.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowPasteNames(false)}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-white cursor-pointer"
-              aria-label="Tutup panel tempel nama"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <textarea
-            rows={6}
-            value={pasteNamesText}
-            onChange={(e) => setPasteNamesText(e.target.value)}
-            placeholder={'1. Ahmad Fauzan\n2. Aisyah Putri\n3. Bagas Pratama\n...'}
-            className="w-full rounded-2xl border border-slate-200 bg-white p-3 text-xs font-medium text-[#17365D] focus:outline-none focus:border-[#245A92]"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#17365D]">
-              <input
-                type="checkbox"
-                checked={autoPublishPasted}
-                onChange={(e) => setAutoPublishPasted(e.target.checked)}
-              />
-              <span>Sekaligus tandai &ldquo;Publikasikan&rdquo; untuk nama yang diisi</span>
-            </label>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowPasteNames(false)}
-                className="rounded-full px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-white cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={handleApplyPastedNames}
-                className="rounded-full bg-[#17365D] text-white px-5 py-2 text-xs font-bold cursor-pointer"
-              >
-                Terapkan ({parsePastedStudentNames(pasteNamesText).length} nama)
-              </button>
-            </div>
           </div>
         </div>
-      )}
 
-      {/* Panel Antrean Unggah Foto Massal */}
-      {bulkQueue.length > 0 && (
-        <div className="rounded-3xl bg-white border-2 border-[#245A92]/25 p-5 ixh-shadow-card space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-extrabold text-[#17365D]">
-                Antrean Unggah Foto Massal ({bulkQueue.length} foto)
-              </h2>
-              <p className="text-xs text-slate-600">
-                Setiap siswa hanya dapat menerima satu foto dalam antrean yang sama. Beri nama berkas seperti <code className="bg-slate-100 px-1 rounded">01.jpg</code> atau <code className="bg-slate-100 px-1 rounded">05-Nama.jpg</code> agar cocok otomatis.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={clearBulkQueue}
-                disabled={bulkProgress !== null}
-                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
-              >
-                Tutup Antrean
-              </button>
-              {failedQueueCount > 0 && bulkProgress === null && (
+        {/* KANAN: Panel Editor Kursi Terpilih */}
+        {selectedStudent && (
+          <div
+            ref={editorCardRef}
+            className="rounded-2xl bg-white p-4 sm:p-5 ixh-shadow-card border border-slate-100 space-y-3.5"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-mono text-xs font-extrabold text-[#17365D] bg-[#F5A31A]/25 border border-[#F5A31A]/60 px-2.5 py-1 rounded-lg tabular-nums shrink-0">
+                  Kursi #{String(selectedStudent.number).padStart(2, '0')}
+                </span>
+                <h2 className="text-sm sm:text-base font-extrabold text-[#17365D] truncate">
+                  {selectedStudent.name.trim() || 'Siswa Belum Dinamai'}
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
-                  onClick={() => void handleRunBulkUpload(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 text-xs font-bold cursor-pointer"
+                  disabled={safeSelectedIndex <= 0}
+                  onClick={() => setSelectedIndex((prev) => Math.max(0, prev - 1))}
+                  aria-label="Kursi siswa sebelumnya"
+                  className="min-w-[34px] min-h-[34px] rounded-full bg-slate-100 hover:bg-slate-200 text-[#17365D] inline-flex items-center justify-center cursor-pointer disabled:opacity-40"
                 >
-                  <RotateCcw size={13} />
-                  <span>Coba Ulang Gagal ({failedQueueCount})</span>
+                  <ChevronLeft size={16} />
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void handleRunBulkUpload(false)}
-                disabled={bulkProgress !== null || readyQueueCount === 0}
-                className="inline-flex items-center gap-2 rounded-full bg-[#F5A31A] text-[#17365D] px-5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60"
-              >
-                {bulkProgress ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" />
-                    <span>
-                      Mengunggah {bulkProgress.current}/{bulkProgress.total}...
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Upload size={14} />
-                    <span>Unggah &amp; Simpan ({readyQueueCount} foto)</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {queueWarning && (
-            <div
-              role="alert"
-              className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-xs font-semibold text-amber-900"
-            >
-              {queueWarning}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1">
-            {bulkQueue.map((item) => (
-              <div
-                key={item.id}
-                className={`flex items-start gap-2.5 rounded-2xl border p-2.5 ${
-                  item.status === 'done'
-                    ? 'border-emerald-200 bg-emerald-50/50'
-                    : item.status === 'error'
-                      ? 'border-rose-300 bg-rose-50/60'
-                      : item.status === 'uploading'
-                        ? 'border-[#245A92]/40 bg-[#EAF1F8]/60'
-                        : 'border-slate-200 bg-slate-50/70'
-                }`}
-              >
-                <img
-                  src={item.previewUrl}
-                  alt={item.file.name}
-                  className="w-11 h-11 rounded-xl object-cover shrink-0 border border-slate-200"
-                />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <p className="text-[11px] font-mono text-slate-600 truncate" title={item.file.name}>
-                      {item.file.name}
-                    </p>
-                    <span
-                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        item.status === 'done'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : item.status === 'error'
-                            ? 'bg-rose-100 text-rose-800'
-                            : item.status === 'uploading'
-                              ? 'bg-blue-100 text-[#245A92]'
-                              : item.matchReason === 'number' || item.matchReason === 'name'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : item.matchReason === 'empty-slot'
-                                  ? 'bg-blue-100 text-[#245A92]'
-                                  : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {item.status === 'done'
-                        ? 'Tersimpan'
-                        : item.status === 'error'
-                          ? 'Gagal'
-                          : item.status === 'uploading'
-                            ? 'Mengunggah...'
-                            : item.matchReason === 'number'
-                              ? 'No'
-                              : item.matchReason === 'name'
-                                ? 'Nama'
-                                : item.matchReason === 'empty-slot'
-                                  ? 'Slot'
-                                  : item.matchReason === 'manual'
-                                    ? 'Manual'
-                                    : 'Pilih'}
-                    </span>
-                  </div>
-                  <select
-                    disabled={bulkProgress !== null || item.status === 'done'}
-                    value={item.targetIndex === null ? '' : String(item.targetIndex)}
-                    onChange={(e) => handleChangeQueueTarget(item.id, e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-[#17365D] disabled:opacity-70"
-                  >
-                    <option value="">-- Lewati berkas ini --</option>
-                    {studentRows.map((s, sIdx) => {
-                      const ownerId = takenTargetMap.get(sIdx);
-                      const usedByOther = ownerId !== undefined && ownerId !== item.id;
-                      return (
-                        <option key={s.id} value={sIdx} disabled={usedByOther}>
-                          #{String(s.number).padStart(2, '0')} — {s.name.trim() || '(Belum dinamai)'}
-                          {usedByOther ? ' (Sudah dipakai)' : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  {item.errorMessage && (
-                    <p className="text-[11px] font-semibold text-rose-700 leading-tight">
-                      {item.errorMessage}
-                    </p>
-                  )}
-                </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    URL.revokeObjectURL(item.previewUrl);
-                    setBulkQueue((prev) => prev.filter((row) => row.id !== item.id));
-                  }}
-                  disabled={bulkProgress !== null}
-                  className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer disabled:opacity-40"
-                  aria-label="Hapus dari antrean"
+                  disabled={safeSelectedIndex >= studentRows.length - 1}
+                  onClick={() =>
+                    setSelectedIndex((prev) => Math.min(studentRows.length - 1, prev + 1))
+                  }
+                  aria-label="Kursi siswa berikutnya"
+                  className="min-w-[34px] min-h-[34px] rounded-full bg-slate-100 hover:bg-slate-200 text-[#17365D] inline-flex items-center justify-center cursor-pointer disabled:opacity-40"
                 >
-                  <X size={14} />
+                  <ChevronRight size={16} />
                 </button>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
+            </div>
 
-      {/* Grid Kartu Siswa Ringkas */}
-      {filteredStudents.length === 0 ? (
-        <div className="rounded-3xl bg-white p-10 text-center text-sm text-slate-500 ixh-shadow-card">
-          Tidak ada siswa yang cocok dengan filter atau pencarian saat ini.
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-          {filteredStudents.map(({ stu, idx }) => {
-            const isExpanded = Boolean(expandedIds[stu.id]);
-            const isUploading = Boolean(uploadingIds[stu.id]);
-            const hasPhoto = Boolean((stu.photoUrl ?? '').trim());
-            const isDragOver = dragOverId === stu.id;
-
-            return (
-              <div
-                key={stu.id}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOverId(stu.id);
-                }}
-                onDragLeave={() => {
-                  if (dragOverId === stu.id) setDragOverId(null);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOverId(null);
-                  const file = e.dataTransfer.files?.[0];
-                  if (file) void handleSinglePhotoUpload(idx, file);
-                }}
-                className={`rounded-2xl bg-white p-3.5 border transition-all ${
-                  isDragOver
-                    ? 'border-[#245A92] ring-2 ring-[#245A92]/25 bg-[#EAF1F8]/40'
-                    : 'border-slate-200/80 shadow-xs hover:border-slate-300'
-                }`}
+            {/* Foto & Toggle Status */}
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={isSelectedUploading}
+                onClick={() => singleInputRef.current?.click()}
+                title="Klik untuk unggah atau ganti foto siswa ini"
+                aria-label={`Unggah foto siswa #${selectedStudent.number}`}
+                className="group relative rounded-full shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#245A92]"
               >
-                <div className="flex items-start gap-3">
-                  {/* Avatar Klik-Langsung untuk Unggah */}
-                  <div className="relative shrink-0">
+                <PersonAvatar
+                  name={selectedStudent.name.trim() || String(selectedStudent.number).padStart(2, '0')}
+                  photoUrl={selectedStudent.hidePhoto ? '' : selectedStudent.photoUrl}
+                  photoAlt={selectedStudent.photoAlt}
+                  sizeClassName="w-16 h-16"
+                  textClassName="text-base"
+                />
+                <span
+                  className={`absolute inset-0 rounded-full flex items-center justify-center transition-opacity ${
+                    isSelectedUploading
+                      ? 'bg-[#17365D]/75 text-white opacity-100'
+                      : 'bg-[#17365D]/55 text-white opacity-0 group-hover:opacity-100'
+                  }`}
+                >
+                  {isSelectedUploading ? (
+                    <Loader2 size={18} className="animate-spin" />
+                  ) : (
+                    <Camera size={16} />
+                  )}
+                </span>
+              </button>
+
+              <input
+                ref={singleInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleSinglePhotoUpload(safeSelectedIndex, file);
+                  e.target.value = '';
+                }}
+              />
+
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isSelectedUploading}
+                    onClick={() => singleInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#17365D] hover:bg-[#1E477A] text-white px-3 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {isSelectedUploading ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Upload size={12} />
+                    )}
+                    <span>{selectedHasPhoto ? 'Ganti Foto' : 'Unggah Foto'}</span>
+                  </button>
+
+                  {selectedHasPhoto && (
                     <button
                       type="button"
-                      disabled={isUploading}
-                      onClick={() => singleInputRefs.current[stu.id]?.click()}
-                      title="Klik atau seret foto ke sini untuk unggah langsung"
-                      className="group relative block rounded-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#245A92]"
+                      onClick={() =>
+                        updateStudent(safeSelectedIndex, { photoUrl: '', photoAlt: '' })
+                      }
+                      className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 px-2.5 py-1.5 text-xs font-semibold cursor-pointer"
                     >
-                      <PersonAvatar
-                        name={stu.name.trim() || String(stu.number).padStart(2, '0')}
-                        photoUrl={stu.hidePhoto ? '' : stu.photoUrl}
-                        photoAlt={stu.photoAlt}
-                        sizeClassName="w-14 h-14"
-                        textClassName="text-sm"
-                      />
-                      <span
-                        className={`absolute inset-0 rounded-full flex items-center justify-center transition-opacity ${
-                          isUploading
-                            ? 'bg-[#17365D]/75 text-white opacity-100'
-                            : hasPhoto
-                              ? 'bg-[#17365D]/60 text-white opacity-0 group-hover:opacity-100'
-                              : 'bg-[#17365D]/20 text-white opacity-0 group-hover:opacity-100'
-                        }`}
-                      >
-                        {isUploading ? (
-                          <Loader2 size={18} className="animate-spin" />
-                        ) : (
-                          <Camera size={16} />
-                        )}
-                      </span>
-                      {!hasPhoto && !isUploading && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#F5A31A] text-[#17365D] flex items-center justify-center border-2 border-white shadow-xs"
-                        >
-                          <Upload size={10} strokeWidth={2.6} />
-                        </span>
-                      )}
+                      <Trash2 size={12} />
+                      <span>Hapus</span>
                     </button>
-
-                    {hasPhoto && !isUploading && (
-                      <button
-                        type="button"
-                        onClick={() => updateStudent(idx, { photoUrl: '', photoAlt: '' })}
-                        title="Hapus foto siswa ini"
-                        aria-label={`Hapus foto siswa #${stu.number}`}
-                        className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 flex items-center justify-center shadow-xs cursor-pointer"
-                      >
-                        <X size={11} />
-                      </button>
-                    )}
-
-                    <input
-                      ref={(el) => {
-                        singleInputRefs.current[stu.id] = el;
-                      }}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/gif"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) void handleSinglePhotoUpload(idx, file);
-                        e.target.value = '';
-                      }}
-                    />
-                  </div>
-
-                  {/* Baris Utama: Nomor, Saklar Ringkas, Input Nama */}
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-mono text-xs font-bold text-[#245A92] bg-[#EAF1F8] px-2 py-0.5 rounded-md tabular-nums">
-                        #{String(stu.number).padStart(2, '0')}
-                      </span>
-
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => updateStudent(idx, { published: !stu.published })}
-                          title={stu.published ? 'Ditampilkan di publik' : 'Disembunyikan (Draft)'}
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold cursor-pointer transition-colors ${
-                            stu.published
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-slate-100 text-slate-500 border border-slate-200'
-                          }`}
-                        >
-                          {stu.published && <Check size={10} />}
-                          <span>{stu.published ? 'Tampil' : 'Draft'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => updateStudent(idx, { hidePhoto: !stu.hidePhoto })}
-                          title={
-                            stu.hidePhoto
-                              ? 'Foto sedang disembunyikan (klik untuk tampilkan lagi)'
-                              : 'Sembunyikan foto bila ada keberatan'
-                          }
-                          aria-label={`Toggle sembunyikan foto #${stu.number}`}
-                          className={`rounded-full p-1 cursor-pointer transition-colors ${
-                            stu.hidePhoto
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'text-slate-400 hover:bg-slate-100 hover:text-[#17365D]'
-                          }`}
-                        >
-                          {stu.hidePhoto ? <EyeOff size={13} /> : <Eye size={13} />}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedIds((prev) => ({ ...prev, [stu.id]: !prev[stu.id] }))
-                          }
-                          title="Isi peran, Instagram, bio, atau URL manual"
-                          aria-label={`Detail siswa #${stu.number}`}
-                          className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-semibold cursor-pointer transition-colors ${
-                            isExpanded
-                              ? 'bg-[#17365D] text-white'
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                          }`}
-                        >
-                          <span>Detail</span>
-                          {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                        </button>
-                      </div>
-                    </div>
-
-                    <input
-                      type="text"
-                      value={stu.name}
-                      onChange={(e) => updateStudent(idx, { name: e.target.value })}
-                      placeholder={`Nama lengkap siswa #${String(stu.number).padStart(2, '0')}`}
-                      className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-sm font-semibold text-[#17365D] focus:border-[#245A92] focus:outline-none"
-                    />
-                  </div>
+                  )}
                 </div>
 
-                {/* Kolom Tambahan Opsional (Tersembunyi agar tidak penuh) */}
-                {isExpanded && (
-                  <div className="mt-3 pt-3 border-t border-slate-100 space-y-2">
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={stu.roleLabel ?? ''}
-                        onChange={(e) => updateStudent(idx, { roleLabel: e.target.value })}
-                        placeholder="Peran (opsional)"
-                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={stu.instagramHandle ?? ''}
-                        onChange={(e) => updateStudent(idx, { instagramHandle: e.target.value })}
-                        placeholder="@instagram"
-                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-mono"
-                      />
-                    </div>
-                    <input
-                      type="text"
-                      value={stu.bio ?? ''}
-                      onChange={(e) => updateStudent(idx, { bio: e.target.value })}
-                      placeholder="Bio singkat atau cita-cita (opsional)"
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600"
-                    />
-                    <input
-                      type="text"
-                      value={stu.photoUrl ?? ''}
-                      onChange={(e) => updateStudent(idx, { photoUrl: e.target.value })}
-                      placeholder="URL foto manual (opsional, mis. /uploads/...)"
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-mono text-slate-600"
-                    />
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateStudent(safeSelectedIndex, {
+                        published: !selectedStudent.published,
+                      })
+                    }
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold cursor-pointer border ${
+                      selectedStudent.published
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {selectedStudent.published && <Check size={10} />}
+                    <span>{selectedStudent.published ? 'Tampil di Publik' : 'Draft'}</span>
+                  </button>
 
-      {/* Bilah Simpan Melayang saat ada perubahan nama/detail */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateStudent(safeSelectedIndex, {
+                        hidePhoto: !selectedStudent.hidePhoto,
+                      })
+                    }
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold cursor-pointer border ${
+                      selectedStudent.hidePhoto
+                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {selectedStudent.hidePhoto ? <EyeOff size={12} /> : <Eye size={12} />}
+                    <span>
+                      {selectedStudent.hidePhoto ? 'Foto Disembunyikan' : 'Foto Ditampilkan'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Form Ringkas Data Siswa Terpilih */}
+            <div className="space-y-2.5">
+              <div>
+                <label
+                  htmlFor="selected-student-name"
+                  className="block text-[11px] font-bold text-slate-600 mb-1"
+                >
+                  Nama Lengkap
+                </label>
+                <input
+                  id="selected-student-name"
+                  ref={nameInputRef}
+                  type="text"
+                  value={selectedStudent.name}
+                  onChange={(e) =>
+                    updateStudent(safeSelectedIndex, { name: e.target.value })
+                  }
+                  placeholder={`Nama lengkap siswa #${String(selectedStudent.number).padStart(2, '0')}`}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-[#17365D] focus:border-[#245A92] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label
+                    htmlFor="selected-student-role"
+                    className="block text-[11px] font-bold text-slate-600 mb-1"
+                  >
+                    Peran (opsional)
+                  </label>
+                  <input
+                    id="selected-student-role"
+                    type="text"
+                    value={selectedStudent.roleLabel ?? ''}
+                    onChange={(e) =>
+                      updateStudent(safeSelectedIndex, { roleLabel: e.target.value })
+                    }
+                    placeholder="Ketua Kelas / Seksi..."
+                    className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs focus:border-[#245A92] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="selected-student-ig"
+                    className="block text-[11px] font-bold text-slate-600 mb-1"
+                  >
+                    Instagram
+                  </label>
+                  <input
+                    id="selected-student-ig"
+                    type="text"
+                    value={selectedStudent.instagramHandle ?? ''}
+                    onChange={(e) =>
+                      updateStudent(safeSelectedIndex, { instagramHandle: e.target.value })
+                    }
+                    placeholder="@username"
+                    className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-mono focus:border-[#245A92] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="selected-student-bio"
+                  className="block text-[11px] font-bold text-slate-600 mb-1"
+                >
+                  Bio Singkat / Cita-cita
+                </label>
+                <input
+                  id="selected-student-bio"
+                  type="text"
+                  value={selectedStudent.bio ?? ''}
+                  onChange={(e) => updateStudent(safeSelectedIndex, { bio: e.target.value })}
+                  placeholder="Contoh: Hobi menggambar, bercita-cita jadi arsitek"
+                  className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 focus:border-[#245A92] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="selected-student-photo-url"
+                  className="block text-[11px] font-bold text-slate-600 mb-1"
+                >
+                  URL Foto Manual (opsional)
+                </label>
+                <input
+                  id="selected-student-photo-url"
+                  type="text"
+                  value={selectedStudent.photoUrl ?? ''}
+                  onChange={(e) =>
+                    updateStudent(safeSelectedIndex, { photoUrl: e.target.value })
+                  }
+                  placeholder="/uploads/..."
+                  className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-mono text-slate-600 focus:border-[#245A92] focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Dialog Modals */}
+      <PasteNamesDialog
+        open={showPasteNames}
+        onOpenChange={setShowPasteNames}
+        pasteNamesText={pasteNamesText}
+        onChangeText={setPasteNamesText}
+        autoPublishPasted={autoPublishPasted}
+        onChangeAutoPublish={setAutoPublishPasted}
+        onApply={handleApplyPastedNames}
+      />
+
+      <BulkPhotoQueueDialog
+        open={bulkQueue.length > 0}
+        bulkQueue={bulkQueue}
+        rejectedFiles={rejectedFiles}
+        queueWarning={queueWarning}
+        bulkProgress={bulkProgress}
+        studentRows={studentRows}
+        takenTargetMap={takenTargetMap}
+        failedQueueCount={failedQueueCount}
+        readyQueueCount={readyQueueCount}
+        onDismissRejected={() => setRejectedFiles([])}
+        onClearQueue={clearBulkQueue}
+        onRemoveItem={(itemId) => {
+          const target = bulkQueue.find((row) => row.id === itemId);
+          if (target) URL.revokeObjectURL(target.previewUrl);
+          setBulkQueue((prev) => prev.filter((row) => row.id !== itemId));
+        }}
+        onChangeTarget={handleChangeQueueTarget}
+        onRunUpload={(retryOnly) => void handleRunBulkUpload(retryOnly)}
+      />
+
+      {/* Bilah Simpan Melayang saat ada perubahan */}
       {dirty && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
-          <div className="flex items-center gap-3 rounded-full bg-[#17365D] text-white pl-4 pr-2 py-2 shadow-xl border border-white/15">
-            <span className="text-xs font-semibold">Ada perubahan data siswa belum disimpan</span>
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md sm:w-auto">
+          <div className="flex items-center justify-between sm:justify-start gap-3 rounded-full bg-[#17365D] text-white pl-4 pr-2 py-2 shadow-xl border border-white/15">
+            <span className="text-xs font-semibold truncate">
+              Perubahan siswa belum disimpan
+            </span>
             <button
               type="button"
               onClick={handleSaveManual}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#F5A31A] text-[#17365D] px-4 py-1.5 text-xs font-bold cursor-pointer"
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-[#F5A31A] text-[#17365D] px-4 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap"
             >
               {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
               <span>Simpan</span>

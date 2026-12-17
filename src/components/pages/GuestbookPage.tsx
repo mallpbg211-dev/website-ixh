@@ -25,15 +25,15 @@ export function GuestbookPage({
         backgroundImage={settings.pageBanners?.guestbook || heroPhoto}
       />
 
-      <section className="py-16 lg:py-20 bg-[#EAF1F8]">
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+      <section className="py-8 sm:py-14 lg:py-18 bg-[#EAF1F8]">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-10 items-start">
           <div className="lg:col-span-6">
             <GuestbookFormCard onSubmitted={onRefresh} />
           </div>
 
-          <div className="lg:col-span-6 space-y-6">
+          <div className="lg:col-span-6 space-y-5 sm:space-y-6">
             {heroPhoto && (
-              <div className="rounded-[28px] overflow-hidden ixh-shadow-card aspect-[16/10]">
+              <div className="rounded-[24px] sm:rounded-[28px] overflow-hidden ixh-shadow-card aspect-[16/10]">
                 <img
                   src={heroPhoto}
                   alt={settings.heroSlides[0]?.imageAlt || 'SMPN 1 Bojongsari'}
@@ -45,16 +45,16 @@ export function GuestbookPage({
               </div>
             )}
 
-            <div className="rounded-[28px] bg-white p-7 ixh-shadow-card">
-              <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-full bg-[#17365D] text-[#F5A31A] inline-flex items-center justify-center shrink-0">
-                  <ShieldCheck size={22} aria-hidden="true" />
+            <div className="rounded-[24px] sm:rounded-[28px] bg-white p-5 sm:p-7 ixh-shadow-card">
+              <div className="flex items-start gap-3.5 sm:gap-4">
+                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#17365D] text-[#F5A31A] inline-flex items-center justify-center shrink-0">
+                  <ShieldCheck size={20} aria-hidden="true" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-extrabold text-[#17365D]">
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#17365D]">
                     Kebijakan Moderasi Buku Tamu
                   </h2>
-                  <p className="mt-2 text-sm text-[#334155] leading-relaxed">
+                  <p className="mt-1.5 sm:mt-2 text-sm text-[#334155] leading-relaxed">
                     Semua kiriman baru masuk ke antrean moderasi dan diperiksa terlebih dahulu oleh admin kelas IX-H untuk menjaga bahasa yang santun dan bebas spam sebelum ditampilkan kepada publik.
                   </p>
                 </div>
@@ -64,9 +64,9 @@ export function GuestbookPage({
         </div>
       </section>
 
-      <section className="py-16 lg:py-20 bg-white">
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-          <div className="mb-10">
+      <section className="py-10 sm:py-14 lg:py-18 bg-white">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+          <div className="mb-6 sm:mb-10">
             <EyebrowHeading
               eyebrow="Pesan termoderasi"
               lead="Pesan & Kesan Pengunjung"
@@ -74,7 +74,7 @@ export function GuestbookPage({
           </div>
 
           {guestbook.length === 0 ? (
-            <div className="rounded-[28px] bg-[#EAF1F8] p-10 text-center max-w-2xl mx-auto">
+            <div className="rounded-[24px] sm:rounded-[28px] bg-[#EAF1F8] p-7 sm:p-10 text-center max-w-2xl mx-auto">
               <p className="font-bold text-[#17365D]">
                 Belum ada pesan yang disetujui untuk ditampilkan.
               </p>
@@ -83,7 +83,7 @@ export function GuestbookPage({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
               {guestbook.map((msg) => (
                 <article
                   key={msg.id}

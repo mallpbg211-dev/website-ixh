@@ -84,15 +84,15 @@ export function StructurePage({ data }: { data: PublicSitePayload }) {
         backgroundImage={settings.pageBanners?.structure || settings.heroSlides[0]?.imageUrl}
       />
 
-      <section className="py-16 lg:py-20 bg-white">
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
-          <div className="text-center max-w-2xl mx-auto mb-12">
+      <section className="py-8 sm:py-14 lg:py-18 bg-white">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
+          <div className="text-center max-w-2xl mx-auto mb-6 sm:mb-10">
             <EyebrowHeading
               eyebrow="Bagan organisasi"
               lead={`Pohon Struktur Kelas ${settings.className}`}
               align="center"
             />
-            <p className="mt-3 text-sm sm:text-base text-[#334155]">
+            <p className="mt-2.5 sm:mt-3 text-sm sm:text-base text-[#334155]">
               Klik kartu wali kelas atau pengurus untuk membuka kartu identitas lengkap dan catatan peran mereka.
             </p>
           </div>

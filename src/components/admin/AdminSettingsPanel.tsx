@@ -1,19 +1,38 @@
 import React, { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import {
+  AlertTriangle,
   CheckCircle2,
   DatabaseBackup,
+  ExternalLink,
   HardDrive,
   Image as ImageIcon,
   Loader2,
+  MapPin,
   RefreshCw,
   RotateCcw,
   Save,
   School,
+  Share2,
   Sparkles,
+  Trash2,
+  Upload,
 } from 'lucide-react';
 import { formatFileSize } from '../../lib/articleDoc';
-import { formatIndonesianDate } from '../../lib/cmsLogic';
-import type { BackupStatusSummary, PageBannerKey, SiteSettings } from '../../lib/types';
+import {
+  formatIndonesianDate,
+  formatShowcaseUpdatedMonthYear,
+  getDefaultShowcaseAltText,
+  validateGoogleMapsUrl,
+  validateSocialShowcaseInput,
+} from '../../lib/cmsLogic';
+import type {
+  BackupStatusSummary,
+  MediaAsset,
+  PageBannerKey,
+  SiteSettings,
+  SocialShowcaseConfig,
+} from '../../lib/types';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,13 +45,14 @@ import {
 } from '../ui/alert-dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 
-type SettingsSection = 'identity' | 'appearance' | 'banners' | 'backup';
+type SettingsSection = 'identity' | 'appearance' | 'banners' | 'social' | 'backup';
 
 interface AdminSettingsPanelProps {
   settingsForm: SiteSettings;
   onChangeSettings: (next: SiteSettings) => void;
   onSaveSettings: (e: React.FormEvent) => Promise<void> | void;
   csrfToken: string;
+  onUploadMediaFile: (file: File, altText: string, credit: string) => Promise<MediaAsset>;
   onNotifySuccess: (msg: string) => void;
   onNotifyError: (msg: string) => void;
   onAfterRestore?: () => void;
@@ -43,6 +63,7 @@ export function AdminSettingsPanel({
   onChangeSettings,
   onSaveSettings,
   csrfToken,
+  onUploadMediaFile,
   onNotifySuccess,
   onNotifyError,
   onAfterRestore,
@@ -56,8 +77,14 @@ export function AdminSettingsPanel({
 
   const [restoreDate, setRestoreDate] = useState('');
   const [restoreMedia, setRestoreMedia] = useState(true);
+  const [includeVideosBackup, setIncludeVideosBackup] = useState(false);
   const [restoreDialogOpen, setRestoreDialogOpen] = useState(false);
   const [restoringBackup, setRestoringBackup] = useState(false);
+
+  const [uploadingShowcase, setUploadingShowcase] = useState<'instagram' | 'tiktok' | null>(null);
+  const [pendingClearShowcase, setPendingClearShowcase] = useState<'instagram' | 'tiktok' | null>(
+    null,
+  );
 
   const syncRestoreDefaults = (summary: BackupStatusSummary) => {
     const firstDate = summary.availableDates[0] ?? '';
@@ -99,7 +126,10 @@ export function AdminSettingsPanel({
       const res = await fetch('/api/admin/backups', {
         method: 'POST',
         headers,
-        body: JSON.stringify({ includeMedia: true }),
+        body: JSON.stringify({
+          includeMedia: true,
+          includeVideos: includeVideosBackup,
+        }),
       });
       const json = (await res.json().catch(() => ({}))) as {
         error?: string;
@@ -108,6 +138,7 @@ export function AdminSettingsPanel({
           jsonFiles: number;
           mediaFiles: number;
           mediaIncluded?: boolean;
+          videosIncluded?: boolean;
           error?: string;
         };
         summary?: BackupStatusSummary;
@@ -122,9 +153,10 @@ export function AdminSettingsPanel({
       if (json.record?.status === 'failed' || json.record?.status === 'partial') {
         onNotifyError(`Cadangan gagal disimpan: ${json.record.error || 'periksa riwayat log.'}`);
       } else {
+        const videoNote = json.record?.videosIncluded ? ' + video' : '';
         const mediaText = json.record?.mediaIncluded === false
           ? 'cadangan media dinonaktifkan'
-          : `${json.record?.mediaFiles ?? 0} media tersimpan`;
+          : `${json.record?.mediaFiles ?? 0} media${videoNote} tersimpan`;
         onNotifySuccess(
           `Cadangan selesai: ${json.record?.jsonFiles ?? 0} berkas JSON (${mediaText}).`,
         );
@@ -148,7 +180,7 @@ export function AdminSettingsPanel({
         headers,
         body: JSON.stringify({
           dateKey: restoreDate,
-          includeMedia: hasMediaSnapshot && restoreMedia,
+          restoreMedia: hasMediaSnapshot && restoreMedia,
         }),
       });
       const json = (await res.json().catch(() => ({}))) as {
@@ -183,8 +215,79 @@ export function AdminSettingsPanel({
     }
   };
 
+  const getShowcaseConfig = (platform: 'instagram' | 'tiktok'): SocialShowcaseConfig => {
+    const existing =
+      platform === 'instagram' ? settingsForm.instagramShowcase : settingsForm.tiktokShowcase;
+    return {
+      enabled: existing?.enabled ?? false,
+      profileUrl:
+        existing?.profileUrl ??
+        (platform === 'instagram' ? settingsForm.instagramUrl || '' : settingsForm.tiktokUrl || ''),
+      screenshotUrl: existing?.screenshotUrl ?? '',
+      altText: existing?.altText ?? getDefaultShowcaseAltText(platform),
+      screenshotUpdatedAt: existing?.screenshotUpdatedAt ?? '',
+    };
+  };
+
+  const updateShowcaseConfig = (
+    platform: 'instagram' | 'tiktok',
+    patch: Partial<SocialShowcaseConfig>,
+  ) => {
+    const current = getShowcaseConfig(platform);
+    const next: SocialShowcaseConfig = { ...current, ...patch };
+    if (platform === 'instagram') {
+      onChangeSettings({ ...settingsForm, instagramShowcase: next });
+    } else {
+      onChangeSettings({ ...settingsForm, tiktokShowcase: next });
+    }
+  };
+
+  const handleUploadShowcaseScreenshot = async (
+    platform: 'instagram' | 'tiktok',
+    file: File | undefined,
+  ) => {
+    if (!file) return;
+    setUploadingShowcase(platform);
+    try {
+      const current = getShowcaseConfig(platform);
+      const altText = current.altText?.trim() || getDefaultShowcaseAltText(platform);
+      const asset = await onUploadMediaFile(
+        file,
+        altText,
+        platform === 'instagram' ? 'Feed Instagram IX-H' : 'Feed TikTok IX-H',
+      );
+      updateShowcaseConfig(platform, {
+        screenshotUrl: asset.url,
+        altText,
+        screenshotUpdatedAt: new Date().toISOString(),
+      });
+      toast.success(
+        `Tangkapan layar ${platform === 'instagram' ? 'Instagram' : 'TikTok'} terunggah. Klik "Simpan Pengaturan" untuk menerapkan.`,
+      );
+    } catch (err) {
+      onNotifyError(err instanceof Error ? err.message : 'Gagal mengunggah tangkapan layar.');
+    } finally {
+      setUploadingShowcase(null);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const mapsCheck = validateGoogleMapsUrl(settingsForm.mapsUrl);
+    if (!mapsCheck.valid) {
+      onNotifyError(mapsCheck.error);
+      return;
+    }
+    const igCheck = validateSocialShowcaseInput('instagram', settingsForm.instagramShowcase);
+    if (!igCheck.valid) {
+      onNotifyError(igCheck.error);
+      return;
+    }
+    const ttCheck = validateSocialShowcaseInput('tiktok', settingsForm.tiktokShowcase);
+    if (!ttCheck.valid) {
+      onNotifyError(ttCheck.error);
+      return;
+    }
     setSaving(true);
     try {
       await onSaveSettings(e);
@@ -193,10 +296,13 @@ export function AdminSettingsPanel({
     }
   };
 
+  const mapsPreviewCheck = validateGoogleMapsUrl(settingsForm.mapsUrl);
+
   const tabs: Array<{ id: SettingsSection; label: string; icon: React.ReactNode }> = [
     { id: 'identity', label: 'Identitas Kelas', icon: <School size={14} /> },
     { id: 'appearance', label: 'Tampilan & Visi', icon: <Sparkles size={14} /> },
     { id: 'banners', label: 'Banner Halaman', icon: <ImageIcon size={14} /> },
+    { id: 'social', label: 'Media Sosial', icon: <Share2 size={14} /> },
     { id: 'backup', label: 'Cadangan Data', icon: <DatabaseBackup size={14} /> },
   ];
 
@@ -310,6 +416,38 @@ export function AdminSettingsPanel({
                 Jika diisi, statistik &ldquo;Hari Bersama IX-H&rdquo; akan dihitung otomatis di beranda.
               </p>
             </div>
+            <div>
+              <label
+                htmlFor="settings-maps-url"
+                className="block text-xs font-bold text-[#17365D] mb-1"
+              >
+                Tautan Google Maps Sekolah
+              </label>
+              <div className="relative">
+                <input
+                  id="settings-maps-url"
+                  type="url"
+                  value={settingsForm.mapsUrl ?? ''}
+                  onChange={(e) => onChangeSettings({ ...settingsForm, mapsUrl: e.target.value })}
+                  placeholder="https://maps.app.goo.gl/... atau https://www.google.com/maps/..."
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-mono pr-10"
+                />
+                <MapPin
+                  size={16}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                  aria-hidden="true"
+                />
+              </div>
+              {!mapsPreviewCheck.valid ? (
+                <p className="mt-1 text-[11px] font-semibold text-rose-600">
+                  {mapsPreviewCheck.error}
+                </p>
+              ) : (
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Ditampilkan sebagai tombol tautan langsung (tanpa embed iframe peta). Kosongkan untuk menyembunyikan tombol.
+                </p>
+              )}
+            </div>
           </div>
         </section>
         </TabsContent>
@@ -418,7 +556,177 @@ export function AdminSettingsPanel({
         </section>
         </TabsContent>
 
-        {/* 4. CADANGAN DATA & MEDIA */}
+        {/* 4. MEDIA SOSIAL SHOWCASE */}
+        <TabsContent value="social">
+        <section className="rounded-3xl bg-white p-6 ixh-shadow-card space-y-6">
+          <div className="border-b border-slate-100 pb-3">
+            <h2 className="text-base font-extrabold text-[#17365D]">
+              Showcase Media Sosial (Instagram &amp; TikTok)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Tampilkan pratinjau visual profil Instagram &amp; TikTok IX-H di beranda memakai tangkapan layar yang diunggah ke server lokal (tanpa embed skrip pihak ketiga).
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3.5 flex items-start gap-3 text-xs text-amber-950">
+            <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <p className="font-bold">Pengingat Privasi Tangkapan Layar</p>
+              <p className="mt-0.5 leading-relaxed">
+                Pastikan tangkapan layar sudah di-crop rapi dan tidak memuat DM, notifikasi pribadi, maupun informasi sensitif siswa sebelum diunggah.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {(['instagram', 'tiktok'] as const).map((platform) => {
+              const cfg = getShowcaseConfig(platform);
+              const label = platform === 'instagram' ? 'Instagram' : 'TikTok';
+              const placeholderUrl =
+                platform === 'instagram'
+                  ? 'https://instagram.com/9h_spendaboj'
+                  : 'https://www.tiktok.com/@9h_spendaboj';
+              const validation = validateSocialShowcaseInput(platform, cfg);
+              const dateCaption = formatShowcaseUpdatedMonthYear(cfg.screenshotUpdatedAt);
+
+              return (
+                <div
+                  key={platform}
+                  className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-5 space-y-4"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-[#17365D]">Kartu {label}</h3>
+                      <p className="text-[11px] text-slate-500">
+                        Aktifkan &amp; isi URL profil + tangkapan layar agar tampil di beranda.
+                      </p>
+                    </div>
+                    <label className="inline-flex items-center gap-2 rounded-full bg-white border border-slate-200 px-3 py-1.5 text-xs font-bold text-[#17365D] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={cfg.enabled}
+                        onChange={(e) => updateShowcaseConfig(platform, { enabled: e.target.checked })}
+                      />
+                      <span>Tampilkan di Beranda</span>
+                    </label>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor={`showcase-url-${platform}`}
+                      className="block text-xs font-bold text-[#17365D] mb-1"
+                    >
+                      URL Profil {label}
+                    </label>
+                    <input
+                      id={`showcase-url-${platform}`}
+                      type="url"
+                      value={cfg.profileUrl}
+                      onChange={(e) => updateShowcaseConfig(platform, { profileUrl: e.target.value })}
+                      placeholder={placeholderUrl}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor={`showcase-alt-${platform}`}
+                      className="block text-xs font-bold text-[#17365D] mb-1"
+                    >
+                      Teks Alternatif (Alt Text)
+                    </label>
+                    <input
+                      id={`showcase-alt-${platform}`}
+                      type="text"
+                      value={cfg.altText ?? ''}
+                      onChange={(e) => updateShowcaseConfig(platform, { altText: e.target.value })}
+                      placeholder={getDefaultShowcaseAltText(platform)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs"
+                    />
+                  </div>
+
+                  {!validation.valid && (
+                    <p className="text-xs font-semibold text-rose-600">{validation.error}</p>
+                  )}
+
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-2 rounded-full bg-[#17365D] hover:bg-[#1E477A] text-white px-4 py-2 text-xs font-bold cursor-pointer transition-colors">
+                        {uploadingShowcase === platform ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <Upload size={14} />
+                        )}
+                        <span>
+                          {uploadingShowcase === platform
+                            ? 'Mengunggah...'
+                            : cfg.screenshotUrl
+                              ? 'Ganti Tangkapan Layar'
+                              : 'Unggah Tangkapan Layar'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          disabled={uploadingShowcase !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.currentTarget.value = '';
+                            void handleUploadShowcaseScreenshot(platform, file);
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+
+                      {cfg.screenshotUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setPendingClearShowcase(platform)}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          <Trash2 size={13} />
+                          <span>Hapus Gambar</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {cfg.screenshotUrl ? (
+                      <div className="rounded-2xl border border-slate-200 bg-white p-3 space-y-2">
+                        <div className="aspect-[4/5] max-h-64 w-full overflow-hidden rounded-xl bg-slate-100">
+                          <img
+                            src={cfg.screenshotUrl}
+                            alt={cfg.altText || getDefaultShowcaseAltText(platform)}
+                            className="w-full h-full object-cover object-top"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                          <span>{dateCaption || 'Baru diunggah (simpan pengaturan untuk menerapkan)'}</span>
+                          {cfg.profileUrl && validation.valid && (
+                            <a
+                              href={cfg.profileUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-bold text-[#245A92] hover:underline"
+                            >
+                              <span>Cek profil</span>
+                              <ExternalLink size={11} />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-xs text-slate-500">
+                        Belum ada tangkapan layar {label}. Kartu ini tidak akan tampil di beranda sampai gambar &amp; tautan diisi.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+        </TabsContent>
+
+        {/* 5. CADANGAN DATA & MEDIA */}
         <TabsContent value="backup">
         <section className="rounded-3xl bg-white p-6 ixh-shadow-card space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
@@ -427,10 +735,18 @@ export function AdminSettingsPanel({
                 Cadangan Data Konten &amp; Berkas Unggahan
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Snapshot harian otomatis mencadangkan data JSON dan berkas unggahan secara terpisah dengan proteksi anti-timpa bila gagal.
+                Snapshot harian otomatis mencadangkan data JSON dan berkas unggahan secara terpisah dengan proteksi anti-timpa bila gagal. Secara bawaan cadangan video dinonaktifkan agar snapshot tetap ringan.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#17365D] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeVideosBackup}
+                  onChange={(e) => setIncludeVideosBackup(e.target.checked)}
+                />
+                <span>Sertakan video unggahan</span>
+              </label>
               <button
                 type="button"
                 onClick={() => void loadBackupSummary()}
@@ -636,6 +952,40 @@ export function AdminSettingsPanel({
               className="bg-[#17365D] hover:bg-[#1E477A] text-white"
             >
               {restoringBackup ? 'Memulihkan...' : 'Ya, Pulihkan Sekarang'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={Boolean(pendingClearShowcase)}
+        onOpenChange={(open) => {
+          if (!open) setPendingClearShowcase(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Hapus Tangkapan Layar {pendingClearShowcase === 'instagram' ? 'Instagram' : 'TikTok'}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Gambar tangkapan layar akan dilepas dari kartu {pendingClearShowcase === 'instagram' ? 'Instagram' : 'TikTok'} dan kartu otomatis disembunyikan dari beranda setelah Anda menekan &ldquo;Simpan Pengaturan&rdquo;.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (pendingClearShowcase) {
+                  updateShowcaseConfig(pendingClearShowcase, {
+                    screenshotUrl: '',
+                    screenshotUpdatedAt: '',
+                  });
+                }
+                setPendingClearShowcase(null);
+              }}
+              className="bg-rose-600 hover:bg-rose-700 text-white"
+            >
+              Ya, Hapus Gambar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -146,6 +146,10 @@ export interface ClassOfficerRecord {
   published: boolean;
 }
 
+export type GalleryMediaType = 'photo' | 'video';
+export type VideoSourceType = 'youtube' | 'upload';
+export type VideoCategory = 'random' | 'profil' | 'kegiatan' | 'lainnya';
+
 export interface GalleryItemRecord {
   id: string;
   title: string;
@@ -153,6 +157,16 @@ export interface GalleryItemRecord {
   caption: string;
   dateTaken?: string;
   credit?: string;
+  mediaType?: GalleryMediaType;
+  videoSource?: VideoSourceType;
+  videoCategory?: VideoCategory;
+  recordedDate?: string;
+  youtubeId?: string;
+  videoUrl?: string;
+  posterUrl?: string;
+  videoMime?: string;
+  videoSize?: number;
+  consentConfirmed?: boolean;
   imageUrl: string;
   thumbUrl?: string;
   largeUrl?: string;
@@ -180,7 +194,7 @@ export interface MediaAsset {
   url: string;
   thumbUrl?: string;
   largeUrl?: string;
-  kind?: 'image' | 'file';
+  kind?: 'image' | 'file' | 'video';
   mimeType: string;
   sizeBytes: number;
   altText: string;
@@ -193,6 +207,14 @@ export interface ClassValueItem {
   title: string;
   description: string;
   icon: 'users' | 'shield-check' | 'target' | 'handshake' | 'book-open' | 'lightbulb';
+}
+
+export interface SocialShowcaseConfig {
+  enabled: boolean;
+  profileUrl: string;
+  screenshotUrl: string;
+  altText?: string;
+  screenshotUpdatedAt?: string;
 }
 
 export interface SiteSettings {
@@ -211,10 +233,13 @@ export interface SiteSettings {
   studentCount: number;
   classStartDate?: string;
   mottoAnimationEnabled?: boolean;
+  mapsUrl?: string;
   instagramHandle: string;
   instagramUrl: string;
   tiktokHandle: string;
   tiktokUrl: string;
+  instagramShowcase?: SocialShowcaseConfig;
+  tiktokShowcase?: SocialShowcaseConfig;
   heroEyebrow: string;
   heroTitleLine1: string;
   heroTitleLine2: string;
@@ -272,6 +297,7 @@ export interface BackupRunRecord {
   status: 'ok' | 'partial' | 'failed';
   jsonFiles: number;
   mediaIncluded: boolean;
+  videosIncluded?: boolean;
   mediaFiles: number;
   mediaBytes: number;
   error?: string;
@@ -280,6 +306,7 @@ export interface BackupRunRecord {
 export interface BackupStatusSummary {
   retentionDays: number;
   includeMedia: boolean;
+  includeVideos?: boolean;
   availableDates: string[];
   mediaDates: string[];
   latestRun: BackupRunRecord | null;
@@ -314,5 +341,6 @@ export interface AdminDashboardPayload {
   guestbook: GuestbookMessage[];
   media: MediaAsset[];
   settings: SiteSettings;
+  videoMaxMb?: number;
 }
 

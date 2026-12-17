@@ -53,6 +53,12 @@ export function shouldBackupIncludeMedia(
   return env.BACKUP_INCLUDE_MEDIA !== 'false';
 }
 
+export function shouldBackupIncludeVideos(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env.BACKUP_INCLUDE_VIDEOS === 'true';
+}
+
 const HERO_CEREMONY_IMAGE =
   '/assets/aistudio/AABkmLe6JqpR6Jzc8elL4IbUs1udG1orE-KMjkbobPULcltkO7su-ntPakjaKff_tDxRJRXjzCJ0ChV5TeyaROkp5yI48eluRxzPUPW9rgI5japKawemUj_yv_zFVp45i7h4KEtx_1KZs0_736c3524.jpg';
 
@@ -88,6 +94,7 @@ interface BackupSnapshotManifest {
   complete: true;
   jsonFiles: number;
   mediaIncluded: boolean;
+  videosIncluded?: boolean;
   mediaFiles: number;
   mediaBytes: number;
 }
@@ -98,6 +105,7 @@ export interface RestoreSnapshotResult {
   restoredMediaFiles: number;
   removedStaleFiles: number;
   mediaRestored: boolean;
+  videosRestored: boolean;
 }
 
 function ensureDir(dirPath: string): void {
@@ -219,17 +227,22 @@ function copyMediaSnapshot(
   srcDir: string,
   destDir: string,
   stats = { files: 0, bytes: 0 },
+  opts?: { excludeTopDirs?: Set<string> },
+  isRoot = true,
 ): { files: number; bytes: number } {
   if (!fs.existsSync(srcDir)) return stats;
   assertNotSymlink(srcDir);
   ensureDir(destDir);
   for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
     if (entry.name.startsWith('.') || isDangerousEntryName(entry.name)) continue;
+    if (isRoot && entry.isDirectory() && opts?.excludeTopDirs?.has(entry.name)) {
+      continue;
+    }
     const srcPath = path.join(srcDir, entry.name);
     assertNotSymlink(srcPath);
     const destPath = path.join(destDir, entry.name);
     if (entry.isDirectory()) {
-      copyMediaSnapshot(srcPath, destPath, stats);
+      copyMediaSnapshot(srcPath, destPath, stats, opts, false);
     } else if (entry.isFile()) {
       const st = fs.statSync(srcPath);
       fs.copyFileSync(srcPath, destPath);
@@ -346,10 +359,25 @@ export function getDefaultSettings(): SiteSettings {
     homeroomTeacher: 'Ibu Nunung, S.Pd',
     academicPeriod: '2024/2027',
     studentCount: 32,
+    mapsUrl: '',
     instagramHandle: '@theclass.of_ixh',
     instagramUrl: 'https://www.instagram.com/theclass.of_ixh',
     tiktokHandle: '@theclass.of_ixh',
     tiktokUrl: 'https://www.tiktok.com/@theclass.of_ixh',
+    instagramShowcase: {
+      enabled: false,
+      profileUrl: 'https://www.instagram.com/theclass.of_ixh',
+      screenshotUrl: '',
+      altText: 'Tangkapan layar profil Instagram kelas IX-H',
+      screenshotUpdatedAt: '',
+    },
+    tiktokShowcase: {
+      enabled: false,
+      profileUrl: 'https://www.tiktok.com/@theclass.of_ixh',
+      screenshotUrl: '',
+      altText: 'Tangkapan layar profil TikTok kelas IX-H',
+      screenshotUpdatedAt: '',
+    },
     heroEyebrow: 'SELAMAT DATANG DI IX-H',
     heroTitleLine1: 'Together We Learn,',
     heroTitleLine2: 'Together We Grow.',
@@ -589,6 +617,7 @@ export interface ContentStoreOptions {
   backupRoot?: string;
   retentionDays?: number;
   includeMedia?: boolean;
+  includeVideos?: boolean;
   env?: Record<string, string | undefined>;
 }
 
@@ -609,6 +638,10 @@ export function createContentStore(options: ContentStoreOptions = {}) {
       : parseBackupRetentionDays(env);
   const includeMediaDefault =
     typeof options.includeMedia === 'boolean' ? options.includeMedia : shouldBackupIncludeMedia(env);
+  const includeVideosDefault =
+    typeof options.includeVideos === 'boolean'
+      ? options.includeVideos
+      : shouldBackupIncludeVideos(env);
 
   const CONTENT_BACKUP_DIR = path.join(BACKUP_ROOT, 'content');
   const MEDIA_BACKUP_DIR = path.join(BACKUP_ROOT, 'media');
@@ -623,6 +656,7 @@ export function createContentStore(options: ContentStoreOptions = {}) {
         ...row,
         mediaIncluded:
           typeof row.mediaIncluded === 'boolean' ? row.mediaIncluded : Number(row.mediaFiles ?? 0) > 0,
+        videosIncluded: typeof row.videosIncluded === 'boolean' ? row.videosIncluded : false,
       })) as BackupRunRecord[];
     } catch {
       return [];
@@ -682,6 +716,7 @@ export function createContentStore(options: ContentStoreOptions = {}) {
     dateKey?: string;
     scope?: 'daily' | 'manual';
     includeMedia?: boolean;
+    includeVideos?: boolean;
     beforePromoteContent?: () => void;
     beforePromoteMedia?: () => void;
   }): BackupRunRecord {
@@ -691,6 +726,7 @@ export function createContentStore(options: ContentStoreOptions = {}) {
     }
     const scope = opts?.scope ?? 'manual';
     const withMedia = opts?.includeMedia ?? includeMediaDefault;
+    const withVideos = withMedia && (opts?.includeVideos ?? includeVideosDefault);
     const timestamp = new Date().toISOString();
 
     ensureDir(BACKUP_ROOT);
@@ -713,7 +749,12 @@ export function createContentStore(options: ContentStoreOptions = {}) {
       jsonFiles = cStats.files;
 
       if (withMedia) {
-        const mStats = copyMediaSnapshot(UPLOAD_ROOT, mediaStaging);
+        const mStats = copyMediaSnapshot(
+          UPLOAD_ROOT,
+          mediaStaging,
+          { files: 0, bytes: 0 },
+          withVideos ? undefined : { excludeTopDirs: new Set(['videos']) },
+        );
         mediaFiles = mStats.files;
         mediaBytes = mStats.bytes;
       }
@@ -727,6 +768,7 @@ export function createContentStore(options: ContentStoreOptions = {}) {
         complete: true,
         jsonFiles,
         mediaIncluded: withMedia,
+        videosIncluded: withVideos,
         mediaFiles,
         mediaBytes,
       };
@@ -782,6 +824,7 @@ export function createContentStore(options: ContentStoreOptions = {}) {
       status,
       jsonFiles,
       mediaIncluded: withMedia,
+      videosIncluded: withVideos,
       mediaFiles,
       mediaBytes,
       ...(errorMessage ? { error: errorMessage } : {}),
@@ -803,7 +846,12 @@ export function createContentStore(options: ContentStoreOptions = {}) {
       const needsContent = !contentValid;
       const needsMedia = includeMediaDefault && (!contentValid || !fs.existsSync(mediaTarget));
       if (needsContent || needsMedia) {
-        createBackupSnapshot({ dateKey, scope: 'daily', includeMedia: includeMediaDefault });
+        createBackupSnapshot({
+          dateKey,
+          scope: 'daily',
+          includeMedia: includeMediaDefault,
+          includeVideos: includeVideosDefault,
+        });
       }
     } catch (err) {
       console.warn('Gagal membuat backup harian konten:', err);
@@ -829,6 +877,7 @@ export function createContentStore(options: ContentStoreOptions = {}) {
     return {
       retentionDays,
       includeMedia: includeMediaDefault,
+      includeVideos: includeVideosDefault,
       availableDates,
       mediaDates,
       latestRun: history[0] ?? null,
@@ -955,6 +1004,7 @@ export function createContentStore(options: ContentStoreOptions = {}) {
     const safetyMediaDir = path.join(txRoot, 'safety-media');
 
     let mediaWillBeReplaced = false;
+    let videosWillBeRestored = false;
     let removedStaleFiles = 0;
 
     try {
@@ -966,6 +1016,10 @@ export function createContentStore(options: ContentStoreOptions = {}) {
 
       if (wantMediaRestore && (fs.existsSync(mediaSnapDir) || mediaEntries.length > 0)) {
         mediaWillBeReplaced = true;
+        videosWillBeRestored = Boolean(
+          manifest?.videosIncluded ??
+            mediaEntries.some((m) => normalizeRelPosix(m.relPath).startsWith('videos/')),
+        );
         ensureDir(stagingMediaDir);
         for (const m of mediaEntries) {
           const stagedMedia = assertConfinedPath(stagingMediaDir, path.join(stagingMediaDir, m.relPath));
@@ -986,7 +1040,12 @@ export function createContentStore(options: ContentStoreOptions = {}) {
       if (mediaWillBeReplaced) {
         ensureDir(destUploadRoot);
         ensureDir(safetyMediaDir);
-        copyMediaSnapshot(destUploadRoot, safetyMediaDir);
+        copyMediaSnapshot(
+          destUploadRoot,
+          safetyMediaDir,
+          { files: 0, bytes: 0 },
+          videosWillBeRestored ? undefined : { excludeTopDirs: new Set(['videos']) },
+        );
       }
 
       // Tahap 4: Terapkan perubahan secara terkontrol + rollback penuh jika gagal di tengah proses
@@ -1016,9 +1075,10 @@ export function createContentStore(options: ContentStoreOptions = {}) {
 
         if (mediaWillBeReplaced) {
           ensureDir(destUploadRoot);
-          // Hapus media aktif lama lalu terapkan media dari staging
+          // Hapus media aktif lama (kecualikan folder videos bila tidak termasuk dalam snapshot cadangan)
           for (const entry of fs.readdirSync(destUploadRoot, { withFileTypes: true })) {
             if (entry.name.startsWith('.')) continue;
+            if (!videosWillBeRestored && entry.name === 'videos') continue;
             fs.rmSync(path.join(destUploadRoot, entry.name), { recursive: true, force: true });
           }
           for (const m of mediaEntries) {
@@ -1050,9 +1110,15 @@ export function createContentStore(options: ContentStoreOptions = {}) {
             ensureDir(destUploadRoot);
             for (const entry of fs.readdirSync(destUploadRoot, { withFileTypes: true })) {
               if (entry.name.startsWith('.')) continue;
+              if (!videosWillBeRestored && entry.name === 'videos') continue;
               fs.rmSync(path.join(destUploadRoot, entry.name), { recursive: true, force: true });
             }
-            copyMediaSnapshot(safetyMediaDir, destUploadRoot);
+            copyMediaSnapshot(
+              safetyMediaDir,
+              destUploadRoot,
+              { files: 0, bytes: 0 },
+              videosWillBeRestored ? undefined : { excludeTopDirs: new Set(['videos']) },
+            );
           }
         } catch (rollbackErr) {
           console.error('Kegagalan saat melakukan rollback pemulihan:', rollbackErr);
@@ -1070,6 +1136,7 @@ export function createContentStore(options: ContentStoreOptions = {}) {
         restoredMediaFiles: mediaEntries.length,
         removedStaleFiles,
         mediaRestored: mediaWillBeReplaced,
+        videosRestored: videosWillBeRestored,
       };
     } finally {
       try {
@@ -1387,6 +1454,8 @@ export function createContentStore(options: ContentStoreOptions = {}) {
         addUrlRef(g.imageUrl);
         addUrlRef(g.thumbUrl);
         addUrlRef(g.largeUrl);
+        addUrlRef(g.videoUrl);
+        addUrlRef(g.posterUrl);
       }
       for (const st of this.getStudents()) {
         addUrlRef(st.photoUrl);
@@ -1403,6 +1472,8 @@ export function createContentStore(options: ContentStoreOptions = {}) {
           addUrlRef(bannerUrl);
         }
       }
+      addUrlRef(settings.instagramShowcase?.screenshotUrl);
+      addUrlRef(settings.tiktokShowcase?.screenshotUrl);
 
       // Preserve sibling variants (-640w.webp, -1280w.webp, original) for any referenced MediaAsset or basename.
       const media = this.getMedia();
@@ -1450,43 +1521,54 @@ export function createContentStore(options: ContentStoreOptions = {}) {
         }
       }
 
-      const diskEntries = fs
-        .readdirSync(UPLOAD_ROOT, { withFileTypes: true })
-        .filter((e) => !e.name.startsWith('.') && !isDangerousEntryName(e.name));
+      const diskUploadFiles: Array<{ relKey: string; fullPath: string; mtimeMs: number }> = [];
+      const scanDir = (dirPath: string, relPrefix = '') => {
+        if (!fs.existsSync(dirPath)) return;
+        for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+          if (entry.name.startsWith('.') || isDangerousEntryName(entry.name)) continue;
+          const fullPath = assertConfinedPath(UPLOAD_ROOT, path.join(dirPath, entry.name));
+          const lstat = fs.lstatSync(fullPath);
+          if (lstat.isSymbolicLink()) continue;
+          const relKey = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+          if (lstat.isDirectory()) {
+            if (!relPrefix && entry.name === 'videos') {
+              scanDir(fullPath, 'videos');
+            }
+          } else if (lstat.isFile()) {
+            diskUploadFiles.push({ relKey, fullPath, mtimeMs: lstat.mtimeMs });
+          }
+        }
+      };
+      scanDir(UPLOAD_ROOT);
 
       const orphanFiles: string[] = [];
       const deletedFiles: string[] = [];
       const skippedRecentFiles: string[] = [];
-      let scannedFiles = 0;
+      const scannedFiles = diskUploadFiles.length;
 
-      for (const entry of diskEntries) {
-        const fullPath = assertConfinedPath(UPLOAD_ROOT, path.join(UPLOAD_ROOT, entry.name));
-        const lstat = fs.lstatSync(fullPath);
-        if (lstat.isSymbolicLink() || !lstat.isFile()) continue;
-        scannedFiles++;
-
-        if (retained.has(entry.name)) continue;
-        const base = stripUploadVariantSuffix(entry.name);
+      for (const fileItem of diskUploadFiles) {
+        if (retained.has(fileItem.relKey)) continue;
+        const base = stripUploadVariantSuffix(fileItem.relKey);
         if (
-          (entry.name.endsWith('-640w.webp') || entry.name.endsWith('-1280w.webp')) &&
+          (fileItem.relKey.endsWith('-640w.webp') || fileItem.relKey.endsWith('-1280w.webp')) &&
           referencedBases.has(base)
         ) {
           continue;
         }
-        if (targetSet.size > 0 && !targetSet.has(entry.name) && !targetBases.has(base)) {
+        if (targetSet.size > 0 && !targetSet.has(fileItem.relKey) && !targetBases.has(base)) {
           continue;
         }
 
-        const ageMs = nowMs - lstat.mtimeMs;
+        const ageMs = nowMs - fileItem.mtimeMs;
         if (graceMs > 0 && ageMs < graceMs) {
-          skippedRecentFiles.push(entry.name);
+          skippedRecentFiles.push(fileItem.relKey);
           continue;
         }
 
-        orphanFiles.push(entry.name);
+        orphanFiles.push(fileItem.relKey);
         if (!dryRun) {
-          fs.unlinkSync(fullPath);
-          deletedFiles.push(entry.name);
+          fs.unlinkSync(fileItem.fullPath);
+          deletedFiles.push(fileItem.relKey);
         }
       }
 
@@ -1545,7 +1627,15 @@ export function extractUploadFilename(rawUrl: unknown): string | null {
   pathname = pathname.split('?')[0].split('#')[0];
   if (!pathname.startsWith('/uploads/')) return null;
   const rel = pathname.slice('/uploads/'.length);
-  if (!rel || rel.includes('/') || rel.includes('\\') || rel.includes('..') || rel.startsWith('.')) {
+  if (!rel || rel.includes('\\') || rel.includes('..') || rel.startsWith('.')) {
+    return null;
+  }
+  if (rel.startsWith('videos/')) {
+    const file = rel.slice('videos/'.length);
+    if (!file || file.includes('/') || file.startsWith('.')) return null;
+    return rel;
+  }
+  if (rel.includes('/')) {
     return null;
   }
   return rel;

@@ -23,9 +23,12 @@ import {
   toPublicArticleSummary,
   validateArticleInput,
   validateEventInput,
+  validateGalleryItemInput,
+  validateGoogleMapsUrl,
   validateGuestbookInput,
   validateInstagramHandle,
   validateSettingsInput,
+  validateSocialShowcaseInput,
   validateStructureHierarchy,
 } from './src/lib/cmsLogic';
 import { renderRouteBodyHtml } from './src/lib/ssrRenderer';
@@ -51,10 +54,13 @@ import {
   assertAdminAuthConfigOnStartup,
   checkGuestbookRateLimit,
   checkLoginRateLimit,
+  checkVideoUploadRateLimit,
   clearAdminSessionCookie,
   createSessionToken,
   getAdminCredentials,
   getAdminSession,
+  getVideoUploadMaxBytes,
+  getVideoUploadMaxMb,
   recordLoginFailure,
   requireAdminAuth,
   resetLoginFailures,
@@ -65,6 +71,11 @@ import {
   verifyAdminCredentials,
 } from './server/auth';
 import { ConflictError, contentStore } from './server/contentStore';
+import {
+  buildCspDirectives,
+  serveUploadedVideoFile,
+  streamVideoUploadToDisk,
+} from './server/videoUpload';
 
 const IMAGE_UPLOAD_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif']);
 const DRAFT_KEY_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -146,17 +157,7 @@ async function startServer(): Promise<void> {
     );
   };
 
-  const baseCspDirectives = {
-    defaultSrc: ["'self'"],
-    scriptSrc: isProd ? ["'self'"] : ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
-    styleSrc: ["'self'", "'unsafe-inline'"],
-    fontSrc: ["'self'", 'data:'],
-    imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
-    frameSrc: ["'self'", 'https://www.youtube-nocookie.com'],
-    connectSrc: isProd ? ["'self'"] : ["'self'", 'ws:', 'wss:'],
-    objectSrc: ["'none'"],
-    baseUri: ["'self'"],
-  };
+  const baseCspDirectives = buildCspDirectives(isProd);
 
   const previewHelmet = helmet({
     contentSecurityPolicy: {
@@ -236,7 +237,10 @@ async function startServer(): Promise<void> {
       return;
     }
     requireAdminAuth(req, res, () => {
-      if (req.path === '/media' || req.path === '/files') {
+      if (req.path === '/videos') {
+        // Biarkan handler /api/admin/videos membaca raw binary stream langsung setelah auth+CSRF lolos
+        next();
+      } else if (req.path === '/media' || req.path === '/files') {
         mediaJsonParser(req, res, next);
       } else if (
         req.path === '/articles' ||
@@ -261,6 +265,11 @@ async function startServer(): Promise<void> {
       res.status(404).end();
     });
   }
+
+  // Dedicated range-aware streaming endpoint for uploaded MP4/WebM videos (must precede /uploads static middleware)
+  app.get('/uploads/videos/:filename', (req, res) => {
+    serveUploadedVideoFile(req, res, contentStore.getUploadRoot());
+  });
 
   app.use(
     '/uploads',
@@ -566,6 +575,7 @@ async function startServer(): Promise<void> {
       guestbook,
       media,
       settings,
+      videoMaxMb: getVideoUploadMaxMb(),
     };
 
     res.json(payload);
@@ -578,9 +588,12 @@ async function startServer(): Promise<void> {
   app.post('/api/admin/backups', requireAdminAuth, (req, res) => {
     const includeMedia =
       typeof req.body?.includeMedia === 'boolean' ? req.body.includeMedia : undefined;
+    const includeVideos =
+      typeof req.body?.includeVideos === 'boolean' ? req.body.includeVideos : undefined;
     const record = contentStore.createBackupSnapshot({
       scope: 'manual',
       includeMedia,
+      includeVideos,
     });
     res.status(record.status === 'failed' ? 500 : 201).json({
       record,
@@ -590,8 +603,8 @@ async function startServer(): Promise<void> {
 
   app.post('/api/admin/backups/restore', requireAdminAuth, (req, res) => {
     const dateKey = String(req.body?.dateKey ?? '').trim();
-    const restoreMedia =
-      typeof req.body?.restoreMedia === 'boolean' ? req.body.restoreMedia : true;
+    const rawRestoreMedia = req.body?.restoreMedia ?? req.body?.includeMedia;
+    const restoreMedia = typeof rawRestoreMedia === 'boolean' ? rawRestoreMedia : true;
     try {
       const result = contentStore.restoreBackupSnapshot(dateKey, { restoreMedia });
       invalidatePublicCache();
@@ -1063,52 +1076,107 @@ async function startServer(): Promise<void> {
     res.json({ structure: sanitized });
   });
 
-  // Gallery CRUD
+  // Gallery CRUD (Foto & Video)
   app.post('/api/admin/gallery', requireAdminAuth, (req, res) => {
-    const incoming = req.body as Partial<GalleryItemRecord>;
-    if (!incoming.imageUrl?.trim()) {
-      res.status(400).json({ error: 'URL foto galeri wajib diisi.' });
+    const incoming = req.body as Partial<GalleryItemRecord> & { youtubeUrl?: string };
+    const check = validateGalleryItemInput(incoming, { allowDemo: !isProd });
+    if (!check.valid) {
+      res.status(400).json({ error: check.error });
       return;
     }
-    if (!isSafeUrl(incoming.imageUrl, { allowEmpty: false, allowDemo: !isProd })) {
-      res.status(400).json({ error: 'URL foto galeri harus diawali http://, https://, /uploads/, atau /assets/.' });
-      return;
-    }
-    const cleanTitle = (incoming.title || '').trim();
-    const cleanAlt = (incoming.imageAlt || '').trim() || cleanTitle || 'Dokumentasi kelas IX-H';
-    const imageUrl = incoming.imageUrl.trim();
-    const matchedMedia = contentStore
-      .getMedia()
-      .find((m) => m.url === imageUrl || m.largeUrl === imageUrl || m.thumbUrl === imageUrl);
-    const thumbUrl =
-      incoming.thumbUrl && isSafeUrl(incoming.thumbUrl, { allowEmpty: true, allowDemo: !isProd })
-        ? incoming.thumbUrl.trim()
-        : matchedMedia?.thumbUrl;
-    const largeUrl =
-      incoming.largeUrl && isSafeUrl(incoming.largeUrl, { allowEmpty: true, allowDemo: !isProd })
-        ? incoming.largeUrl.trim()
-        : matchedMedia?.largeUrl;
+
     const gallery = contentStore.getGallery();
     const existingItem = incoming.id ? gallery.find((g) => g.id === incoming.id) : undefined;
-    const item: GalleryItemRecord = {
-      id: incoming.id || `gal-${crypto.randomUUID().slice(0, 8)}`,
-      title: cleanTitle,
-      category: (incoming.category || '').trim(),
-      caption: (incoming.caption || '').trim(),
-      dateTaken: incoming.dateTaken || undefined,
-      credit: incoming.credit || 'Dokumentasi IX-H',
-      imageUrl,
-      ...(thumbUrl ? { thumbUrl } : {}),
-      ...(largeUrl ? { largeUrl } : {}),
-      imageAlt: cleanAlt,
-      featured: Boolean(incoming.featured),
-      published: Boolean(incoming.published),
-      createdAt: existingItem?.createdAt || new Date().toISOString(),
-    };
+    const prevUrls = existingItem
+      ? [
+          existingItem.imageUrl,
+          existingItem.thumbUrl,
+          existingItem.largeUrl,
+          existingItem.videoUrl,
+          existingItem.posterUrl,
+        ].filter((u): u is string => Boolean(u))
+      : [];
+
+    const cleanTitle = String(incoming.title ?? '').trim();
+    const norm = check.normalized;
+
+    let item: GalleryItemRecord;
+    if (norm.mediaType === 'photo') {
+      const matchedMedia = contentStore
+        .getMedia()
+        .find(
+          (m) =>
+            m.url === norm.imageUrl ||
+            m.largeUrl === norm.imageUrl ||
+            m.thumbUrl === norm.imageUrl,
+        );
+      const thumbUrl =
+        incoming.thumbUrl && isSafeUrl(incoming.thumbUrl, { allowEmpty: true, allowDemo: !isProd })
+          ? incoming.thumbUrl.trim()
+          : matchedMedia?.thumbUrl;
+      const largeUrl =
+        incoming.largeUrl && isSafeUrl(incoming.largeUrl, { allowEmpty: true, allowDemo: !isProd })
+          ? incoming.largeUrl.trim()
+          : matchedMedia?.largeUrl;
+      item = {
+        id: existingItem?.id || incoming.id || `gal-${crypto.randomUUID().slice(0, 8)}`,
+        title: cleanTitle,
+        category: String(incoming.category ?? '').trim(),
+        caption: String(incoming.caption ?? '').trim(),
+        dateTaken: incoming.dateTaken || undefined,
+        credit: incoming.credit || 'Dokumentasi IX-H',
+        mediaType: 'photo',
+        imageUrl: norm.imageUrl,
+        ...(thumbUrl ? { thumbUrl } : {}),
+        ...(largeUrl ? { largeUrl } : {}),
+        imageAlt: norm.imageAlt,
+        featured: Boolean(incoming.featured),
+        published: Boolean(incoming.published),
+        createdAt: existingItem?.createdAt || new Date().toISOString(),
+      };
+    } else {
+      const matchedVideoMedia = norm.videoUrl
+        ? contentStore.getMedia().find((m) => m.url === norm.videoUrl)
+        : undefined;
+      item = {
+        id: existingItem?.id || incoming.id || `vid-${crypto.randomUUID().slice(0, 8)}`,
+        title: cleanTitle,
+        category: String(incoming.category ?? '').trim(),
+        caption: String(incoming.caption ?? '').trim(),
+        dateTaken: incoming.dateTaken || undefined,
+        credit: incoming.credit || 'Dokumentasi IX-H',
+        mediaType: 'video',
+        videoSource: norm.videoSource,
+        videoCategory: norm.videoCategory,
+        ...(norm.recordedDate ? { recordedDate: norm.recordedDate } : {}),
+        ...(norm.videoSource === 'youtube' && norm.youtubeId
+          ? { youtubeId: norm.youtubeId }
+          : {}),
+        ...(norm.videoSource === 'upload' && norm.videoUrl
+          ? {
+              videoUrl: norm.videoUrl,
+              videoMime: norm.videoMime,
+              videoSize: norm.videoSize ?? matchedVideoMedia?.sizeBytes,
+            }
+          : {}),
+        ...(norm.posterUrl ? { posterUrl: norm.posterUrl } : {}),
+        consentConfirmed: Boolean(norm.consentConfirmed),
+        imageUrl: norm.imageUrl,
+        imageAlt: norm.imageAlt,
+        featured: Boolean(incoming.featured),
+        published: Boolean(incoming.published),
+        createdAt: existingItem?.createdAt || new Date().toISOString(),
+      };
+    }
+
     const idx = gallery.findIndex((g) => g.id === item.id);
     if (idx >= 0) gallery[idx] = item;
     else gallery.unshift(item);
     contentStore.saveGallery(gallery);
+
+    if (prevUrls.length > 0) {
+      contentStore.cleanupOrphanUploads({ graceMs: 0, targetUrls: prevUrls });
+    }
     invalidatePublicCache();
     res.json({ item });
   });
@@ -1118,7 +1186,13 @@ async function startServer(): Promise<void> {
     const target = gallery.find((g) => g.id === req.params.id);
     contentStore.saveGallery(gallery.filter((g) => g.id !== req.params.id));
     const targetUrls = target
-      ? [target.imageUrl, target.thumbUrl, target.largeUrl].filter((u): u is string => Boolean(u))
+      ? [
+          target.imageUrl,
+          target.thumbUrl,
+          target.largeUrl,
+          target.videoUrl,
+          target.posterUrl,
+        ].filter((u): u is string => Boolean(u))
       : [];
     const cleanup =
       targetUrls.length > 0
@@ -1164,17 +1238,112 @@ async function startServer(): Promise<void> {
       return;
     }
     const prevSettings = contentStore.getSettings();
+    const mapsCheck = validateGoogleMapsUrl(incoming.mapsUrl);
+    const igShowcaseCheck = validateSocialShowcaseInput('instagram', incoming.instagramShowcase);
+    const ttShowcaseCheck = validateSocialShowcaseInput('tiktok', incoming.tiktokShowcase);
+    const nowIso = new Date().toISOString();
+
+    const finalizeShowcase = (
+      nextNorm: ReturnType<typeof validateSocialShowcaseInput>,
+      prev?: SiteSettings['instagramShowcase'],
+    ) => {
+      if (!nextNorm.valid) return undefined;
+      const clean = nextNorm.normalized;
+      if (!clean.screenshotUrl) {
+        return { ...clean, screenshotUpdatedAt: '' };
+      }
+      const changedScreenshot = clean.screenshotUrl !== (prev?.screenshotUrl ?? '');
+      return {
+        ...clean,
+        screenshotUpdatedAt: changedScreenshot
+          ? clean.screenshotUpdatedAt || nowIso
+          : clean.screenshotUpdatedAt || prev?.screenshotUpdatedAt || nowIso,
+      };
+    };
+
+    const normalizedSettings: SiteSettings = {
+      ...incoming,
+      mapsUrl: mapsCheck.valid ? mapsCheck.normalized : '',
+      instagramShowcase: finalizeShowcase(igShowcaseCheck, prevSettings.instagramShowcase),
+      tiktokShowcase: finalizeShowcase(ttShowcaseCheck, prevSettings.tiktokShowcase),
+    };
+
     const prevUrls = [
       ...(prevSettings.heroSlides ?? []).map((s) => s.imageUrl),
       ...Object.values(prevSettings.pageBanners ?? {}),
+      prevSettings.instagramShowcase?.screenshotUrl,
+      prevSettings.tiktokShowcase?.screenshotUrl,
     ].filter((u): u is string => Boolean(u));
 
-    const saved = contentStore.saveSettings(incoming);
+    const saved = contentStore.saveSettings(normalizedSettings);
     if (prevUrls.length > 0) {
       contentStore.cleanupOrphanUploads({ graceMs: 0, targetUrls: prevUrls });
     }
     invalidatePublicCache();
     res.json({ settings: saved });
+  });
+
+  // Streaming video upload (MP4/WebM) with byte cap & magic-bytes validation
+  app.post('/api/admin/videos', requireAdminAuth, async (req, res) => {
+    const ip = req.ip || 'unknown';
+    if (!checkVideoUploadRateLimit(ip)) {
+      res.status(429).json({
+        error: 'Terlalu banyak unggahan video dalam waktu singkat. Silakan coba lagi sebentar.',
+      });
+      return;
+    }
+
+    const maxBytes = getVideoUploadMaxBytes();
+    const contentLenHeader = req.headers['content-length'];
+    if (contentLenHeader) {
+      const declared = Number(contentLenHeader);
+      if (Number.isFinite(declared) && declared > maxBytes) {
+        res.status(413).json({
+          error: `Ukuran berkas video melebihi batas maksimal server (${getVideoUploadMaxMb()} MB).`,
+        });
+        return;
+      }
+    }
+
+    const rawHeaderName = String(req.headers['x-file-name'] ?? 'video-ixh.mp4');
+    let originalFilename = 'video-ixh.mp4';
+    try {
+      originalFilename = decodeURIComponent(rawHeaderName).trim() || 'video-ixh.mp4';
+    } catch {
+      originalFilename = rawHeaderName.trim() || 'video-ixh.mp4';
+    }
+
+    const result = await streamVideoUploadToDisk({
+      stream: req,
+      uploadRoot: contentStore.getUploadRoot(),
+      maxBytes,
+      originalFilename,
+    });
+
+    if (!result.ok) {
+      if (!res.headersSent) {
+        res.status(result.status >= 400 && result.status < 600 ? result.status : 400).json({
+          error: result.error,
+        });
+      }
+      return;
+    }
+
+    const media = contentStore.getMedia();
+    const asset: MediaAsset = {
+      id: `vid-${crypto.randomUUID().slice(0, 8)}`,
+      filename: originalFilename.slice(0, 180) || result.filename,
+      url: result.url,
+      kind: 'video',
+      mimeType: result.mimeType,
+      sizeBytes: result.sizeBytes,
+      altText: originalFilename.slice(0, 180) || result.filename,
+      uploadedAt: new Date().toISOString(),
+    };
+    media.unshift(asset);
+    contentStore.saveMedia(media);
+
+    res.status(201).json({ asset });
   });
 
   // Secure image upload (Base64 JSON with magic-byte verification + optional WebP variants via sharp)

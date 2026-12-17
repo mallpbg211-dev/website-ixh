@@ -3,16 +3,13 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Link2,
   List,
   Newspaper,
   Search,
-  Share2,
   Tag,
   X,
 } from 'lucide-react';
@@ -38,6 +35,7 @@ import { SafeImage } from '../BrandMark';
 import { ArticleBodyRenderer } from '../news/ArticleBodyRenderer';
 import { PersonAvatar } from '../ui/PersonAvatar';
 import { InnerPageBanner, PillButton } from '../ui/ReferencePrimitives';
+import { ShareControl } from '../ui/ShareControl';
 
 const ARTICLES_PER_PAGE = 9;
 
@@ -153,15 +151,15 @@ export function NewsArchivePage({ data }: { data: PublicSitePayload }) {
         backgroundImage={settings.pageBanners?.news || settings.heroSlides[0]?.imageUrl}
       />
 
-      <section className="py-12 lg:py-16 bg-white">
-        <div className="max-w-[1280px] mx-auto px-6 lg:px-12">
+      <section className="py-8 sm:py-12 lg:py-16 bg-white">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-12">
           {/* Toolbar filter */}
-          <div className="rounded-[24px] bg-[#EAF1F8] p-5 sm:p-6 space-y-4 mb-10">
-            <div className="flex flex-col md:flex-row gap-4 md:items-center justify-between">
+          <div className="rounded-2xl sm:rounded-[24px] bg-[#EAF1F8] p-3.5 sm:p-5 space-y-2.5 sm:space-y-3.5 mb-6 sm:mb-9">
+            <div className="flex flex-col md:flex-row gap-2.5 sm:gap-4 md:items-center justify-between">
               <div className="relative flex-1 max-w-md">
                 <Search
                   size={18}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-[#245A92]"
+                  className="absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 text-[#245A92]"
                   aria-hidden="true"
                 />
                 <label htmlFor="news-search" className="sr-only">
@@ -177,12 +175,12 @@ export function NewsArchivePage({ data }: { data: PublicSitePayload }) {
                       updateUrlParams((next) => next.delete('hal'));
                     }
                   }}
-                  placeholder="Cari judul, topik, penulis, atau tag..."
-                  className="w-full rounded-xl bg-white pl-11 pr-4 min-h-[44px] py-2.5 text-sm text-[#17365D] placeholder:text-slate-500 border border-slate-200/80 focus-visible:outline-2 focus-visible:outline-[#245A92]"
+                  placeholder="Cari judul, topik, penulis..."
+                  className="w-full rounded-xl bg-white pl-10 sm:pl-11 pr-4 min-h-[42px] sm:min-h-[44px] py-2 text-sm text-[#17365D] placeholder:text-slate-500 border border-slate-200/80 focus-visible:outline-2 focus-visible:outline-[#245A92]"
                 />
               </div>
 
-              <div className="flex flex-wrap gap-2">
+              <div className="grid grid-cols-3 sm:flex gap-1.5 sm:gap-2">
                 {([
                   { id: 'all', label: 'Semua' },
                   { id: 'berita', label: 'Berita' },
@@ -198,7 +196,7 @@ export function NewsArchivePage({ data }: { data: PublicSitePayload }) {
                         updateUrlParams((next) => next.delete('hal'));
                       }
                     }}
-                    className={`px-4 min-h-[44px] rounded-xl text-xs font-semibold tracking-[0.02em] transition-colors cursor-pointer ${
+                    className={`px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] rounded-xl text-xs font-semibold tracking-[0.02em] transition-colors cursor-pointer whitespace-nowrap ${
                       kindFilter === item.id
                         ? 'bg-[#17365D] text-white'
                         : 'bg-white text-[#17365D] border border-slate-200/80 hover:bg-[#17365D]/10'
@@ -211,8 +209,8 @@ export function NewsArchivePage({ data }: { data: PublicSitePayload }) {
             </div>
 
             {categories.length > 1 && (
-              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#17365D]/10">
-                <span className="text-xs font-semibold text-slate-600 mr-1">Kategori:</span>
+              <div className="flex items-center gap-1.5 sm:gap-2 pt-2.5 border-t border-[#17365D]/10 overflow-x-auto ixh-no-scrollbar sm:flex-wrap pb-0.5">
+                <span className="shrink-0 text-xs font-semibold text-slate-600 mr-1">Kategori:</span>
                 {categories.map((cat) => {
                   const active = activeCategory.toLowerCase() === cat.toLowerCase();
                   return (
@@ -221,7 +219,7 @@ export function NewsArchivePage({ data }: { data: PublicSitePayload }) {
                       type="button"
                       aria-pressed={active}
                       onClick={() => handleSelectCategory(cat)}
-                      className={`px-3.5 min-h-[38px] rounded-full text-xs font-semibold tracking-[0.02em] transition-colors cursor-pointer ${
+                      className={`shrink-0 whitespace-nowrap px-3 sm:px-3.5 min-h-[36px] sm:min-h-[38px] rounded-full text-xs font-semibold tracking-[0.02em] transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#F5A31A] text-[#17365D]'
                           : 'bg-white text-[#334155] border border-slate-200/80 hover:border-[#245A92]'
@@ -235,8 +233,8 @@ export function NewsArchivePage({ data }: { data: PublicSitePayload }) {
             )}
 
             {allTags.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#17365D]/10">
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 mr-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 pt-2.5 border-t border-[#17365D]/10 overflow-x-auto ixh-no-scrollbar sm:flex-wrap pb-0.5">
+                <span className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-slate-600 mr-1">
                   <Tag size={13} aria-hidden="true" />
                   <span>Topik:</span>
                 </span>
@@ -248,7 +246,7 @@ export function NewsArchivePage({ data }: { data: PublicSitePayload }) {
                       type="button"
                       aria-pressed={active}
                       onClick={() => handleSelectTag(item.name)}
-                      className={`px-3 min-h-[36px] rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                      className={`shrink-0 whitespace-nowrap px-3 min-h-[34px] sm:min-h-[36px] rounded-full text-xs font-medium transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#245A92] text-white'
                           : 'bg-white/85 text-[#17365D] border border-slate-200/80 hover:border-[#245A92]'
@@ -302,29 +300,29 @@ export function NewsArchivePage({ data }: { data: PublicSitePayload }) {
               )}
             </div>
           ) : (
-            <div className="space-y-8">
+            <div className="space-y-6 sm:space-y-8">
               {/* Artikel tunggal atau sorotan pertama halaman 1 tanpa pencarian: kartu horizontal lebar */}
               {(pagedArticles.length === 1 || (currentPage === 1 && !hasActiveFilter && pagedArticles.length >= 2)) && (() => {
                 const lead = pagedArticles[0];
                 const readMins = getReadingTime(lead);
                 return (
-                  <article className="group rounded-[28px] bg-white overflow-hidden ixh-shadow-card ixh-card-lift border border-slate-200/80 grid grid-cols-1 md:grid-cols-12">
+                  <article className="group rounded-[24px] sm:rounded-[28px] bg-white overflow-hidden ixh-shadow-card ixh-card-lift border border-slate-200/80 grid grid-cols-1 md:grid-cols-12">
                     <div className="relative md:col-span-7 aspect-[16/10] md:aspect-auto md:min-h-[360px] overflow-hidden">
                       <SafeImage
                         src={lead.featuredImage}
                         alt={lead.featuredImageAlt || lead.title}
                         aspectClassName="h-full w-full aspect-[16/10] md:aspect-auto"
                       />
-                      <span className="absolute top-4 left-4 rounded-full bg-[#F5A31A] text-[#17365D] px-3.5 py-1 text-xs font-bold tracking-[0.02em]">
+                      <span className="absolute top-3.5 left-3.5 sm:top-4 sm:left-4 rounded-full bg-[#F5A31A] text-[#17365D] px-3.5 py-1 text-xs font-bold tracking-[0.02em]">
                         {lead.kind === 'pengumuman' ? 'Pengumuman' : lead.category}
                       </span>
                     </div>
-                    <div className="md:col-span-5 p-6 sm:p-8 lg:p-10 flex flex-col justify-between">
+                    <div className="md:col-span-5 p-5 sm:p-8 lg:p-10 flex flex-col justify-between">
                       <div>
                         <p className="text-xs font-medium text-slate-600 tabular-nums">
                           {formatIndonesianShortDateTimeWib(lead.publishedAt)} · {readMins} menit baca
                         </p>
-                        <h2 className="mt-3 font-newsreader text-2xl sm:text-3xl font-bold text-[#17365D] leading-snug group-hover:text-[#245A92] transition-colors">
+                        <h2 className="mt-2.5 sm:mt-3 font-newsreader text-xl sm:text-3xl font-bold text-[#17365D] leading-snug group-hover:text-[#245A92] transition-colors">
                           <AppLink href={`/berita/${lead.slug}`}>{lead.title}</AppLink>
                         </h2>
                         <p className="mt-3 text-sm sm:text-base text-[#334155] leading-relaxed">
@@ -467,99 +465,7 @@ export function NewsArchivePage({ data }: { data: PublicSitePayload }) {
   );
 }
 
-function ShareBar({ title, url, compact = false }: { title: string; url: string; compact?: boolean }) {
-  const [copied, setCopied] = useState(false);
-  const canNativeShare =
-    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
-  const encodedUrl = encodeURIComponent(url);
-  const encodedText = encodeURIComponent(`${title} — ${url}`);
-  const encodedTitle = encodeURIComponent(title);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Abaikan bila clipboard tidak tersedia
-    }
-  };
-
-  const handleNativeShare = async () => {
-    if (!canNativeShare) return;
-    try {
-      await navigator.share({ title, url });
-    } catch {
-      // Pengguna membatalkan share sheet
-    }
-  };
-
-  const links = [
-    {
-      name: 'WhatsApp',
-      href: `https://wa.me/?text=${encodedText}`,
-      primary: true,
-    },
-    {
-      name: 'Facebook',
-      href: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`,
-      primary: false,
-    },
-    {
-      name: 'X',
-      href: `https://x.com/intent/tweet?text=${encodedTitle}&url=${encodedUrl}`,
-      primary: false,
-    },
-    {
-      name: 'Telegram',
-      href: `https://t.me/share/url?url=${encodedUrl}&text=${encodedTitle}`,
-      primary: false,
-    },
-  ];
-
-  return (
-    <div
-      className={`flex flex-wrap items-center gap-2 print:hidden ${compact ? '' : 'py-3 border-y border-slate-200/80'}`}
-      aria-label="Bagikan artikel"
-    >
-      <span className="text-xs font-semibold text-slate-600 mr-1">Bagikan:</span>
-      {links.map((item) => (
-        <a
-          key={item.name}
-          href={item.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`inline-flex items-center justify-center min-h-[40px] px-3.5 rounded-full text-xs font-semibold transition-colors ${
-            item.primary
-              ? 'bg-[#17365D] hover:bg-[#245A92] text-white'
-              : 'bg-[#EAF1F8] hover:bg-[#17365D] text-[#17365D] hover:text-white'
-          }`}
-        >
-          {item.name}
-        </a>
-      ))}
-      <button
-        type="button"
-        onClick={() => void handleCopy()}
-        className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-full border border-slate-200 bg-white hover:bg-[#EAF1F8] text-xs font-semibold text-[#17365D] transition-colors cursor-pointer"
-      >
-        {copied ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
-        <span>{copied ? 'Tersalin' : 'Salin tautan'}</span>
-      </button>
-      {canNativeShare && (
-        <button
-          type="button"
-          onClick={() => void handleNativeShare()}
-          className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-full border border-slate-200 bg-white hover:bg-[#EAF1F8] text-xs font-semibold text-[#17365D] transition-colors cursor-pointer"
-        >
-          <Share2 size={14} aria-hidden="true" />
-          <span>Lainnya</span>
-        </button>
-      )}
-    </div>
-  );
-}
 
 interface ArticleDetailPageProps {
   slug: string;
@@ -729,7 +635,7 @@ export function ArticleDetailPage({
         </div>
       )}
 
-      <article ref={articleRef} className="max-w-[780px] mx-auto px-5 sm:px-6 pt-6 sm:pt-10 pb-14">
+      <article ref={articleRef} className="max-w-[780px] mx-auto px-4 sm:px-6 pt-5 sm:pt-10 pb-12">
 
         {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="text-xs sm:text-[13px] text-slate-600 mb-5 print:hidden">
@@ -836,7 +742,7 @@ export function ArticleDetailPage({
         </div>
 
         {/* Share bar atas */}
-        <ShareBar title={article.title} url={canonical} />
+        <ShareControl title={article.title} url={canonical} variant="bar" showSocialRow />
 
         {/* Foto utama */}
         {article.featuredImage && (
@@ -948,7 +854,7 @@ export function ArticleDetailPage({
 
         {/* Share bar bawah + kembali */}
         <div className="mt-8 pt-6 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
-          <ShareBar title={article.title} url={canonical} compact />
+          <ShareControl title={article.title} url={canonical} variant="compact" showSocialRow />
           {!isPreview && (
             <AppLink
               href="/berita"

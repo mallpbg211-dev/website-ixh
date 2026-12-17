@@ -10,16 +10,6 @@ import {
 
 const seenIntroMemory = new Set<string>();
 
-function readIntroSeen(sessionKey: string): boolean {
-  if (seenIntroMemory.has(sessionKey)) return true;
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.sessionStorage.getItem(sessionKey) === '1';
-  } catch {
-    return false;
-  }
-}
-
 function markIntroSeen(sessionKey: string): void {
   seenIntroMemory.add(sessionKey);
   if (typeof window === 'undefined') return;
@@ -69,42 +59,26 @@ export function MottoSwap({
   const fullLine1Chars = useMemo(() => splitGraphemes(fullLine1Text), [fullLine1Text]);
 
   const animate = enabled && !prefersReduced && !parsed.isEmpty;
-  const initialSeen = !animate || forceSkipIntro || readIntroSeen(sessionKey);
 
-  const [phase, setPhase] = useState<MottoPhase>(() => (initialSeen ? 'hold' : 'intro-wait'));
-  const [introIndex, setIntroIndex] = useState<number>(() =>
-    initialSeen ? fullLine1Chars.length : 0,
-  );
+  const [phase, setPhase] = useState<MottoPhase>('hold');
+  const [introIndex, setIntroIndex] = useState<number>(() => fullLine1Chars.length);
   const [activeSuffixIdx, setActiveSuffixIdx] = useState<0 | 1>(0);
   const [suffixLen, setSuffixLen] = useState<number>(() => suffix1Chars.length);
   const [inverted, setInverted] = useState(false);
 
   const onIntroDoneRef = useRef(onIntroDone);
   onIntroDoneRef.current = onIntroDone;
-  const introSignaledRef = useRef(initialSeen);
+  const introSignaledRef = useRef(true);
 
   useEffect(() => {
-    const already = !animate || forceSkipIntro || readIntroSeen(sessionKey);
-    if (already) {
-      setPhase('hold');
-      setIntroIndex(fullLine1Chars.length);
-      setActiveSuffixIdx(0);
-      setSuffixLen(suffix1Chars.length);
-      setInverted(false);
-      if (!introSignaledRef.current) {
-        introSignaledRef.current = true;
-        onIntroDoneRef.current?.();
-      } else {
-        onIntroDoneRef.current?.();
-      }
-    } else {
-      introSignaledRef.current = false;
-      setPhase('intro-wait');
-      setIntroIndex(0);
-      setActiveSuffixIdx(0);
-      setSuffixLen(suffix1Chars.length);
-      setInverted(false);
-    }
+    markIntroSeen(sessionKey);
+    setPhase('hold');
+    setIntroIndex(fullLine1Chars.length);
+    setActiveSuffixIdx(0);
+    setSuffixLen(suffix1Chars.length);
+    setInverted(false);
+    introSignaledRef.current = true;
+    onIntroDoneRef.current?.();
   }, [animate, forceSkipIntro, sessionKey, fullLine1Chars.length, suffix1Chars.length]);
 
   useEffect(() => {

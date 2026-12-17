@@ -419,6 +419,30 @@
     stroke-dashoffset: 0 !important;
     animation: none !important;
   }
+  .ixh-rec-dot {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+}
+
+/* Camcorder REC overlay untuk video kategori Random */
+@keyframes ixh-rec-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.22;
+  }
+}
+
+.ixh-rec-dot {
+  animation: ixh-rec-blink 1.1s steps(2, start) infinite;
+}
+
+.ixh-camcorder-vignette {
+  box-shadow: inset 0 0 64px rgba(0, 0, 0, 0.58);
 }
 
 /* =========================================================
